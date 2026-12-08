@@ -45,9 +45,12 @@ export const usePlayback = create<PlaybackState>()(
   })),
 )
 
+/** The whole frame shown for a (possibly sub-frame) playhead position. */
+const displayedFrame = (frame: number) => Math.floor(frame + 1e-6)
+
 /** Reactive integer frame (re-renders once per displayed frame, not per sub-frame). */
 export function useIntegerFrame(): number {
-  return usePlayback((s) => Math.floor(s.frame + 1e-6))
+  return usePlayback((s) => displayedFrame(s.frame))
 }
 
 /** Reactive current frame (including sub-frames while playing). */
@@ -143,7 +146,11 @@ export function pause(): void {
   if (!s.playing) return
   if (rafId) cancelAnimationFrame(rafId)
   rafId = 0
-  usePlayback.setState({ playing: false, frame: Math.round(s.frame) })
+  // Stop on the frame on screen (displays floor the playing frame): rounding could land on
+  // `op`, past the last frame ("60 / 59"), or past the end of the work area.
+  const doc = useDocument.getState().doc
+  const frame = displayedFrame(s.frame)
+  usePlayback.setState({ playing: false, frame: doc ? clampFrame(doc, frame) : frame })
 }
 
 export function togglePlay(): void {
@@ -172,7 +179,8 @@ export function stepFrames(delta: number): void {
   if (!doc) return
   pause()
   const { frame } = usePlayback.getState()
-  usePlayback.setState({ frame: clampFrame(doc, Math.round(frame) + delta) })
+  // From the frame on screen: at 10.5 (shown as 10) one step right is 11, not 12.
+  usePlayback.setState({ frame: clampFrame(doc, displayedFrame(frame) + delta) })
 }
 
 export function goToStart(): void {
