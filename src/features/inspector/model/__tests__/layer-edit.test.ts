@@ -237,6 +237,15 @@ describe('track mattes', () => {
     expect(layers[0].td).toBeUndefined()
     expect(layers[0].hd).toBe(true)
   })
+  it('shows the source again when the matte is turned back on', () => {
+    const layers: Layer[] = [shapeLayer(1, { td: 1 }), shapeLayer(2, { tt: 1 })]
+    setTrackMatte(layers, 1, 0)
+    setTrackMatte(layers, 1, 1)
+    expect(layers[1].tt).toBe(1)
+    expect(layers[0].td).toBe(1)
+    // A hidden source would draw nothing, hiding the whole target.
+    expect(layers[0].hd).toBeUndefined()
+  })
   it('keeps a source that is still used by another layer', () => {
     const layers: Layer[] = [
       shapeLayer(1, { td: 1 }),

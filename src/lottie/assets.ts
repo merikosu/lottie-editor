@@ -6,6 +6,7 @@
  * `f`). The mutating helpers are meant for `updateDoc` recipes; the rest are pure reads.
  */
 import { compInfoAt, createImageLayer } from './create'
+import { normalizeLayerInsertIndex } from './layer-ops'
 import { nextLayerInd } from './layers'
 import type { NodePath } from './path'
 import { getAt } from './path'
@@ -529,7 +530,8 @@ export function addImageLayer(anim: Animation, opts: AddImageLayerOptions): Node
     position: [comp.w / 2, comp.h / 2],
     scale: fitScale(opts.w, opts.h, comp.w, comp.h),
   })
-  const index = Math.max(0, Math.min(layers.length, opts.index ?? 0))
+  // Never between a matte source and its target: the image would become the matte.
+  const index = normalizeLayerInsertIndex(layers, opts.index ?? 0)
   layers.splice(index, 0, layer)
   return [...layersPath, index]
 }

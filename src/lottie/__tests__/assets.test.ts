@@ -523,6 +523,19 @@ describe('image layers', () => {
       0,
     ])
   })
+
+  it('never lands between a matte source and its target', () => {
+    const anim = fixture()
+    const source = { ...anim.layers[0], ind: 10, nm: 'Matte', td: 1 } as Layer
+    const target = { ...anim.layers[0], ind: 11, nm: 'Target', tt: 1 } as Layer
+    anim.layers.unshift(source, target)
+    // Index 1 is the target's slot (what a selected target asks for): the image goes above the pair.
+    expect(addImageLayer(anim, { assetId: 'image_0', w: 10, h: 10, index: 1 })).toEqual([
+      'layers',
+      0,
+    ])
+    expect(anim.layers.slice(1, 3).map((l) => l.nm)).toEqual(['Matte', 'Target'])
+  })
 })
 
 /* ------------------------------ Compositions ------------------------------- */

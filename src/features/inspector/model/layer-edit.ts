@@ -171,4 +171,7 @@ export function setTrackMatte(layers: Layer[], index: number, mode: MatteMode): 
   if (!above) return
   layer.tt = mode
   above.td = 1
+  // Removing a matte hides its source (above). Players draw no hidden layer, not even as a
+  // matte, so a source left hidden would hide the whole target.
+  delete above.hd
 }
