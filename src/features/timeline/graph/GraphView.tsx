@@ -314,6 +314,8 @@ export const GraphView = memo(function GraphView() {
 
   const g = t.timeline.graph
   const empty = model.curves.length === 0
+  // Something is selected, it just has no keyframes: "select a layer" would be wrong advice.
+  const hasSelection = selection.nodes.length > 0 || selection.property !== null
   return (
     <>
       <GraphBar model={model} />
@@ -353,8 +355,14 @@ export const GraphView = memo(function GraphView() {
         {empty && (
           <EmptyState
             icon={ChartSpline}
-            title={model.unsupported > 0 ? g.unsupported : g.empty}
-            description={model.unsupported > 0 ? g.unsupportedHint : g.emptyHint}
+            title={model.unsupported > 0 ? g.unsupported : hasSelection ? g.noAnimation : g.empty}
+            description={
+              model.unsupported > 0
+                ? g.unsupportedHint
+                : hasSelection
+                  ? g.noAnimationHint
+                  : g.emptyHint
+            }
             className="pointer-events-none absolute inset-0 min-h-0"
           />
         )}

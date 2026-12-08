@@ -262,6 +262,9 @@ const timeline = {
     curves: 'Curves',
     empty: 'No curves to show',
     emptyHint: 'Select a layer, a property or keyframes to see their curves',
+    noAnimation: 'No animated properties',
+    noAnimationHint:
+      'The selection has no keyframes. Click ◆ next to a property in the timeline or the inspector to animate it',
     unsupported: 'Paths, text and gradient colors have no curves',
     unsupportedHint: 'Retime their keyframes in the keyframe view',
     /** Speed unit: value unit per second ("°/s", "/s"). */
