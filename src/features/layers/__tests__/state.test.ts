@@ -68,6 +68,22 @@ describe('layers view state', () => {
     expect(isNodeLocked(['layers', 1])).toBe(false)
   })
 
+  it('forgets lock and solo of a deleted layer, so a new layer taking its ind starts clean', () => {
+    setLocked([['layers', 2]], true)
+    setSolo([['layers', 2]], true)
+    updateDoc('Delete', (d) => {
+      d.layers.splice(2, 1)
+    })
+    expect(useUi.getState().soloNodes).toEqual([])
+    // A new layer gets the highest ind + 1: C's 3 again.
+    updateDoc('Add', (d) => {
+      d.layers.unshift({ ty: 3, ind: 3, nm: 'New', ip: 0, op: 60, st: 0, ks: {} } as Layer)
+    })
+    expect(isNodeLocked(['layers', 0])).toBe(false)
+    expect(isNodeSoloed(['layers', 0])).toBe(false)
+    expect(useUi.getState().soloNodes).toEqual([])
+  })
+
   it('follows moved shape items with expansion and locks', () => {
     setExpanded([':2', ':2|0'], true)
     setLocked([['layers', 1, 'shapes', 0]], true)

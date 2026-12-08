@@ -239,8 +239,12 @@ function ancestry(path: NodePath): NodePath[] {
  * True if the node at `path` — or the layer/group containing it — is locked. Locked nodes
  * cannot be selected on the canvas (they stay selectable in the layer tree).
  */
-export function isNodeLocked(path: NodePath, doc: Animation | null = getDoc()): boolean {
-  return lockedIn(useLayersView.getState().locked, path, doc)
+export function isNodeLocked(
+  path: NodePath,
+  doc: Animation | null = getDoc(),
+  locked: Record<string, true> = useLayersView.getState().locked,
+): boolean {
+  return lockedIn(locked, path, doc)
 }
 
 function lockedIn(
@@ -264,9 +268,13 @@ export function useNodeLocked(path: NodePath | null | undefined): boolean {
   return useDocument((s) => lockedIn(locked, path, s.doc))
 }
 
-export function isNodeSoloed(path: NodePath, doc: Animation | null = getDoc()): boolean {
+export function isNodeSoloed(
+  path: NodePath,
+  doc: Animation | null = getDoc(),
+  solo: Record<string, true> = useLayersView.getState().solo,
+): boolean {
   const key = doc ? nodeKeyOf(doc, path) : null
-  return !!key && !!useLayersView.getState().solo[key]
+  return !!key && !!solo[key]
 }
 
 /** Publishes solo as paths for the preview (ui.soloNodes), resolved in the current document. */
@@ -285,14 +293,38 @@ function resetForDocument(docId: string | null): void {
   useLayersView.setState({ ...initial, locked: recalledLocks(docId) })
 }
 
+/**
+ * Lock and solo follow their nodes, and go with them: a layer's key is its `ind`, which the
+ * next new layer may take over (a new layer gets the highest `ind` + 1), so a deleted
+ * layer's lock or solo would otherwise come back on it.
+ */
+function followNodes(
+  record: Record<string, true>,
+  prev: Animation,
+  next: Animation,
+): Record<string, true> {
+  let changed = false
+  const out: Record<string, true> = {}
+  for (const key of Object.keys(record)) {
+    const mapped = remapKey(key, prev, next)
+    if (pathOfNodeKey(prev, key) && !pathOfNodeKey(next, mapped)) {
+      changed = true
+      continue
+    }
+    if (mapped !== key) changed = true
+    out[mapped] = true
+  }
+  return changed ? out : record
+}
+
 function remapAll(prev: Animation, next: Animation): void {
   const s = useLayersView.getState()
   const patch: Partial<LayersViewState> = {}
   const expanded = remapRecord(s.expanded, prev, next)
   if (expanded !== s.expanded) patch.expanded = expanded
-  const locked = remapRecord(s.locked, prev, next)
+  const locked = followNodes(s.locked, prev, next)
   if (locked !== s.locked) patch.locked = locked
-  const solo = remapRecord(s.solo, prev, next)
+  const solo = followNodes(s.solo, prev, next)
   if (solo !== s.solo) patch.solo = solo
   for (const field of ['focusKey', 'anchorKey', 'renaming'] as const) {
     const key = s[field]

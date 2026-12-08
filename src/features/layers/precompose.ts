@@ -25,20 +25,32 @@ import type { Animation, Layer, PrecompLayer } from '@/lottie/types'
 import { isPrecompLayer } from '@/lottie/types'
 import { getDoc, updateDoc, useDocument, type Selection } from '@/store/document'
 import { openDialog } from '@/store/ui'
-import { isNodeLocked, isNodeSoloed, setLocked, setSolo } from './state'
+import { isNodeLocked, isNodeSoloed, setLocked, setSolo, useLayersView } from './state'
 
 /** Id of the precompose dialog (see register.ts). */
 export const PRECOMPOSE_DIALOG = 'precompose'
 
 const selectionOf = (nodes: NodePath[]): Selection => ({ nodes, keyframes: [], property: null })
 
+type ViewState = Pick<ReturnType<typeof useLayersView.getState>, 'locked' | 'solo'>
+
+/** Lock and solo before an edit: the edit drops those of layers that leave the composition. */
+function viewStateNow(): ViewState {
+  const { locked, solo } = useLayersView.getState()
+  return { locked, solo }
+}
+
 /**
  * Locks and solo are keyed by composition and `ind`: when layers move to another composition,
- * they follow them (`moves` = [path in `prev`, path now]).
+ * they follow them (`moves` = [path in `prev`, path now]; `view` = state before the edit).
  */
-function carryViewState(prev: Animation, moves: ReadonlyArray<readonly [NodePath, NodePath]>) {
-  const locked = moves.filter(([from]) => isNodeLocked(from, prev)).map(([, to]) => to)
-  const soloed = moves.filter(([from]) => isNodeSoloed(from, prev)).map(([, to]) => to)
+function carryViewState(
+  prev: Animation,
+  view: ViewState,
+  moves: ReadonlyArray<readonly [NodePath, NodePath]>,
+) {
+  const locked = moves.filter(([from]) => isNodeLocked(from, prev, view.locked)).map(([, to]) => to)
+  const soloed = moves.filter(([from]) => isNodeSoloed(from, prev, view.solo)).map(([, to]) => to)
   if (locked.length) setLocked(locked, true)
   if (soloed.length) setSolo(soloed, true)
 }
@@ -139,6 +151,7 @@ export function precomposeSelection(request: PrecomposeRequest): boolean {
   const t = getT()
   const name = request.name.trim() || defaultPrecompName(doc, plan, t)
   let created: NodePath | null = null
+  const view = viewStateNow()
   const changed = updateDoc(
     t.layers.history.precompose(name),
     (d) => {
@@ -160,6 +173,7 @@ export function precomposeSelection(request: PrecomposeRequest): boolean {
     if (assetIndex >= 0) {
       carryViewState(
         doc,
+        view,
         plan.moved.map((i, k) => [
           [...plan.compPath, i],
           ['assets', assetIndex, 'layers', k],
@@ -263,6 +277,7 @@ export function releaseSelection(): boolean {
   // Measured on the untouched document (reading through immer drafts is much slower).
   const reveals = releasable.some((p) => releaseRevealsContent(doc, p))
   let result: ReleaseResult | null = null
+  const view = viewStateNow()
   const changed = updateDoc(
     t.layers.history.release(releasable.length),
     (d) => {
@@ -272,7 +287,7 @@ export function releaseSelection(): boolean {
   )
   const done = result as ReleaseResult | null
   if (!changed || !done) return false
-  carryViewState(doc, done.origins)
+  carryViewState(doc, view, done.origins)
 
   if (releasable.length < targets.length && firstReason) {
     toast.warning(t.layers.release.skipped(targets.length - releasable.length), {
