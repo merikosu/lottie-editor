@@ -19,6 +19,7 @@ import { imageStatus, imageSrc } from '@/lottie/assets'
 import type { Animation } from '@/lottie/types'
 import { isImageAsset } from '@/lottie/types'
 import { prepareAnimationData } from '@/player/prepare'
+import { makePortableSvg } from './svg-portable'
 
 export type ExportRenderer = 'canvas' | 'svg'
 
@@ -534,7 +535,8 @@ export interface SvgFrameOptions {
 
 /**
  * One frame as a standalone SVG document: xmlns, viewBox, width/height and every image embedded
- * as a data URI, so it opens anywhere (browsers, Figma, Illustrator).
+ * as a data URI, so it opens anywhere (browsers, Figma, Illustrator). lottie-web's browser-only
+ * constructs (mattes through `<use>` and filters) are rewritten by `makePortableSvg`.
  */
 export async function renderSvgFrame(
   doc: Animation,
@@ -571,6 +573,7 @@ export async function renderSvgFrame(
     svg.setAttribute('height', String(height))
     svg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
     svg.removeAttribute('style')
+    makePortableSvg(svg)
     if (opts.background) {
       const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
       rect.setAttribute('width', '100%')
