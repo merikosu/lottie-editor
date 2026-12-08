@@ -13,7 +13,7 @@ import { presetOf, useOptimizerSettings } from '../model/settings'
 import { addSample, chooseFiles, setQueuePreset } from './actions'
 
 const FORMATS = ['.json', '.lottie', '.tgs', '.zip']
-const SAMPLES = ['bounce', 'loader', 'like'] as const
+const SAMPLES = ['berry-box', 'genie-lamp', 'water-buddy'] as const
 
 function PresetCard({ id, selected }: { id: PresetId; selected: boolean }) {
   const t = useT()

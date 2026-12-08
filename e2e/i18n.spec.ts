@@ -117,6 +117,8 @@ const ALLOWED = new Set(
     'Editor',
     // Content of the "bounce" sample: file, animation, layer, shape and marker names.
     'bounce Bouncing ball Ball Shadow Ground Highlight Fill fall rise Made with',
+    // File name of the "water-buddy" sample, which the optimizer shows.
+    'water buddy',
   ]
     .join(' ')
     .split(' '),
@@ -192,7 +194,7 @@ test('the Russian interface has no English leftovers', async ({ page, editor }) 
   await check('customize')
 
   await page.goto('./#/optimize')
-  await page.getByTestId('opt-start').getByRole('button', { name: 'Прыгающий мяч' }).click()
+  await page.getByTestId('opt-start').getByRole('button', { name: 'Водяной малыш' }).click()
   await expect(page.getByTestId('opt-detail')).toHaveAttribute('data-status', 'done')
   await check('optimizer')
 

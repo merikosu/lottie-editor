@@ -2,6 +2,7 @@
  * Shared fixtures and helpers of the end-to-end suite. The suite runs against the production
  * build, which has no dev handles: everything is driven through the UI, like a user would.
  */
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,9 +18,10 @@ export function fixture(name: string): string {
   return path.join(FIXTURES, name)
 }
 
-/** Absolute path of a built-in sample's JSON (`src/samples/<id>.json`). */
+/** Absolute path of a built-in sample's JSON (`src/samples/<id>.json`, or `telegram/<id>.json`). */
 export function samplePath(id: string): string {
-  return path.join(SAMPLES, `${id}.json`)
+  const basic = path.join(SAMPLES, `${id}.json`)
+  return existsSync(basic) ? basic : path.join(SAMPLES, 'telegram', `${id}.json`)
 }
 
 export interface ConsoleErrors {

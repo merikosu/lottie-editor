@@ -103,8 +103,10 @@ the browser once with `npx playwright install chromium`.
 
 Open http://localhost:5173. Useful URL parameters for development:
 
-- `?sample=bounce` opens a built-in sample (`loader`, `success`, `like`, `gradient-blob`,
-  `typing`, `toggle`, `orbit`).
+- `?sample=bounce` opens a built-in sample: one of the gallery's Telegram stickers
+  (`astral-shard`, `glass-heart`, `snow-mittens`, `genie-lamp`, `space-snake`, `berry-box`,
+  `water-buddy`, `spooky-letter`) or a small hand-made one used by the tests (`bounce`, `loader`,
+  `success`, `like`, `gradient-blob`, `typing`, `toggle`, `orbit`).
 - `?url=/docs/test.json` opens a file served by the dev server.
 - `#/edit`, `#/customize`, `#/optimize` open a service directly.
 
@@ -122,7 +124,7 @@ Open http://localhost:5173. Useful URL parameters for development:
 
 `node scripts/screenshot.mjs --url "http://localhost:5173/?sample=bounce" --out shot.png` takes a
 screenshot of the running app (see the script for options). `node scripts/samples/generate.mjs`
-regenerates the built-in samples.
+regenerates the hand-made samples.
 
 ## Deploying to GitHub Pages
 

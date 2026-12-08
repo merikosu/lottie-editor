@@ -23,7 +23,7 @@ test('home renders the three services and the samples', async ({ page }) => {
 
   const samples = page.getByRole('region', { name: 'Samples' }).getByRole('listitem')
   await expect(samples).toHaveCount(8)
-  await expect(samples.first()).toContainText('Bouncing ball')
+  await expect(samples.first()).toContainText('Fire crystal')
 })
 
 // Each route from a cold start (a fresh page load, not a hash change of a running app).

@@ -1,17 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import { fromObject } from '@/lottie/document'
 import { forEachLayer } from '@/lottie/traverse'
-import { SAMPLES, findSample } from '..'
+import { BASIC_SAMPLES, SAMPLES, findSample, type SampleInfo } from '..'
 
 describe('built-in samples', () => {
   it('have unique ids and can be found', () => {
-    expect(new Set(SAMPLES.map((s) => s.id)).size).toBe(SAMPLES.length)
+    const all = [...SAMPLES, ...BASIC_SAMPLES]
+    expect(new Set(all.map((s) => s.id)).size).toBe(all.length)
     expect(SAMPLES.length).toBeGreaterThanOrEqual(6)
+    expect(findSample('astral-shard')?.name).toBe('Fire crystal')
     expect(findSample('bounce')?.name).toBe('Bouncing ball')
     expect(findSample('nope')).toBeUndefined()
   })
 
-  for (const sample of SAMPLES) {
+  // The gallery holds real-world stickers; the basic samples are tiny hand-made files.
+  const samples: [SampleInfo, number][] = [
+    ...SAMPLES.map((s): [SampleInfo, number] => [s, 512 * 1024]),
+    ...BASIC_SAMPLES.map((s): [SampleInfo, number] => [s, 40 * 1024]),
+  ]
+  for (const [sample, maxBytes] of samples) {
     it(`${sample.id} is a valid, small, looping animation matching its metadata`, async () => {
       const anim = await sample.load()
       const { repairs } = fromObject(structuredClone(anim))
@@ -26,7 +33,7 @@ describe('built-in samples', () => {
       expect(sample.poster).toBeGreaterThanOrEqual(0)
       expect(sample.poster).toBeLessThan(1)
       // The files are minified JSON, so this is their size on disk.
-      expect(new TextEncoder().encode(JSON.stringify(anim)).length).toBeLessThan(40 * 1024)
+      expect(new TextEncoder().encode(JSON.stringify(anim)).length).toBeLessThan(maxBytes)
       // Every layer covers the whole timeline or a part of it; none is out of range.
       forEachLayer(anim, (layer) => {
         expect(layer.op).toBeGreaterThan(layer.ip)

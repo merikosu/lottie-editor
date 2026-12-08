@@ -48,7 +48,7 @@ test('optimize a sample: smaller, identical, and the download opens in the edito
   editor,
 }) => {
   await page.goto('./#/optimize')
-  await page.getByTestId('opt-start').getByRole('button', { name: 'Bouncing ball' }).click()
+  await page.getByTestId('opt-start').getByRole('button', { name: 'Water buddy' }).click()
 
   const detail = page.getByTestId('opt-detail')
   await expect(detail).toHaveAttribute('data-status', 'done')
@@ -56,20 +56,20 @@ test('optimize a sample: smaller, identical, and the download opens in the edito
   await expect(page.getByTestId('opt-result')).toContainText('Identical')
 
   const download = await downloadOf(page, () => page.getByTestId('opt-download').click())
-  expect(download.suggestedFilename()).toBe('bounce.json')
+  expect(download.suggestedFilename()).toBe('water-buddy.json')
   const bytes = await downloadBytes(download)
-  expect(bytes.length).toBeLessThan(await minifiedSize(samplePath('bounce')))
+  expect(bytes.length).toBeLessThan(await minifiedSize(samplePath('water-buddy')))
   const optimized = await downloadJson(download)
   expectLottie(optimized)
-  expectSameAnimation(optimized, await readLottie(samplePath('bounce')))
+  expectSameAnimation(optimized, await readLottie(samplePath('water-buddy')))
 
   // Re-open the optimized file in the editor.
   await openService(page, 'Home')
   await chooseFiles(page, page.getByTestId('home-open-edit'), [await saveDownload(download)])
   await expect(page).toHaveURL(/#\/edit$/)
   await editor.waitUntilDrawn()
-  await expect(page.getByRole('banner')).toContainText('bounce.json')
-  for (const name of ['Ball', 'Shadow', 'Ground']) await expect(editor.layer(name)).toBeVisible()
+  await expect(page.getByRole('banner')).toContainText('water-buddy.json')
+  for (const name of ['head', 'eye', 'arm']) await expect(editor.layer(name)).toBeVisible()
 })
 
 test('a dropped batch: every file done, download all as a ZIP, open one in the editor', async ({
