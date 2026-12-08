@@ -111,6 +111,8 @@ const viewport = {
     done: 'Finish editing path',
     editing: 'Editing path',
     doneButton: 'Done',
+    addKey: 'Add keyframe',
+    removeKey: 'Remove keyframe',
     hint: 'Drag points and handles. Double-click a segment to add a point, Delete removes points, Alt drags one handle alone. Enter or Esc to finish.',
     historyMove: 'Move path points',
     historyHandle: 'Edit path handle',

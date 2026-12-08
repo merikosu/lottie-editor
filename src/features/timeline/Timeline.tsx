@@ -23,6 +23,7 @@ import { instanceChainFor } from '@/features/layers/instances'
 import { pathEquals, type NodePath } from '@/lottie/path'
 import { selectNodes, useDocument } from '@/store/document'
 import { subscribeFrame, usePlayback } from '@/store/playback'
+import { useUi } from '@/store/ui'
 import { ControllerContext, MetricsContext, useController, useMetrics } from './context'
 import { TimelineController, type Metrics } from './controller'
 import { clampPpf, contentWidth, NAMES_MIN_TRACK, zoomLimits } from './geometry'
@@ -168,7 +169,12 @@ function TimelineView() {
   const [size, setSize] = useState({ width: 0, scrollbar: 0 })
 
   // Rows unchanged since the previous flatten keep their identity (memoized row components).
-  const rows = useMemo(() => ctl.flatten(doc, t, expanded), [ctl, doc, t, expanded])
+  const pinned = useUi((s) => s.pinnedPathItems)
+  const rows = useMemo(() => ctl.flatten(doc, t, expanded, pinned), [ctl, doc, t, expanded, pinned])
+  // Path edit mode pins the edited shapes' Path rows: open the rows down to them.
+  useEffect(() => {
+    if (pinned.length) ctl.revealPinned(pinned)
+  }, [ctl, pinned])
 
   useLayoutEffect(() => {
     const main = mainRef.current

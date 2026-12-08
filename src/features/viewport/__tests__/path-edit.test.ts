@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getAt } from '@/lottie/path'
 import type { Animation, BezierPath, Keyframe, Layer, PathShape } from '@/lottie/types'
 import { loadDocument, selectNodes, updateDoc, useDocument } from '@/store/document'
+import { useUi } from '@/store/ui'
 
 let locked = false
 vi.mock('../locks', () => ({ isLockedOnCanvas: () => locked }))
@@ -109,6 +110,23 @@ describe('path edit targets', () => {
     expect(history()).toEqual([])
     selectNodes([['layers', 1]])
     expect(usePathEdit.getState().session).toBeNull()
+    off()
+  })
+
+  it('pins its paths in the timeline and stays on while the selection stays on them', () => {
+    const off = installPathEditGuards()
+    selectNodes([['layers', 0]])
+    enterPathEdit()
+    expect(useUi.getState().pinnedPathItems).toEqual([ELLIPSE])
+    // The timeline's Path row selects its shape; its group row selects the group.
+    selectNodes([ELLIPSE])
+    expect(usePathEdit.getState().session).not.toBeNull()
+    selectNodes([['layers', 0, 'shapes', 0]])
+    expect(usePathEdit.getState().session).not.toBeNull()
+    // The fill is not edited: the mode ends and the rows go.
+    selectNodes([['layers', 0, 'shapes', 0, 'it', 2]])
+    expect(usePathEdit.getState().session).toBeNull()
+    expect(useUi.getState().pinnedPathItems).toEqual([])
     off()
   })
 })

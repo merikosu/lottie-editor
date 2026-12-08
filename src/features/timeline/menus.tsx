@@ -348,7 +348,8 @@ function PropertyMenu({ target }: { target: Extract<Target, { kind: 'property' }
         {m.copy}
       </Item>
       <Item
-        disabled={!clip || node.textKeys}
+        // A shape shown as its path has no path property to paste into yet.
+        disabled={!clip || node.textKeys || !!node.convert}
         onSelect={() => {
           focusProperty(node.path)
           pasteKeys()
@@ -357,7 +358,7 @@ function PropertyMenu({ target }: { target: Extract<Target, { kind: 'property' }
         {m.paste}
       </Item>
       <MenuSeparator kind="context" />
-      <Item disabled={!map || node.textKeys} onSelect={removeAnimation}>
+      <Item disabled={!map || node.textKeys || !!node.pinned} onSelect={removeAnimation}>
         {m.removeAnimation}
       </Item>
       <MenuSeparator kind="context" />

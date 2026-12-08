@@ -23,6 +23,12 @@ export interface UiState {
   zoom: number
   /** Full-window drag-and-drop overlay visible. */
   dropActive: boolean
+  /**
+   * Shape items whose Path row the timeline shows even while the path is static (and before a
+   * rectangle, ellipse or star became a path): the shapes of path edit mode, so their first
+   * keyframe can be set there.
+   */
+  pinnedPathItems: NodePath[]
 }
 
 export const useUi = create<UiState>()(() => ({
@@ -33,6 +39,7 @@ export const useUi = create<UiState>()(() => ({
   commandPaletteOpen: false,
   zoom: 1,
   dropActive: false,
+  pinnedPathItems: [],
 }))
 
 export function setHoverNode(path: NodePath | null): void {
@@ -45,6 +52,10 @@ export function setHighlightNodes(paths: NodePath[]): void {
 
 export function setSoloNodes(paths: NodePath[]): void {
   useUi.setState({ soloNodes: paths })
+}
+
+export function setPinnedPathItems(paths: NodePath[]): void {
+  useUi.setState({ pinnedPathItems: paths })
 }
 
 export function openDialog(id: string, props?: unknown): void {

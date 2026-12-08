@@ -3,13 +3,15 @@ import testJson from '../../../../docs/test.json?raw'
 import en from '@/i18n/locales/en'
 import ru from '@/i18n/locales/ru'
 import { createAnimation } from '@/lottie/document'
-import type { Animation, Layer, ShapeLayer, TextLayer } from '@/lottie/types'
+import { pathKey, type NodePath } from '@/lottie/path'
+import type { Animation, BezierPath, Layer, ShapeLayer, TextLayer } from '@/lottie/types'
 import bounce from '@/samples/bounce.json'
 import { LAYER_ROW_H, PROP_ROW_H } from '../geometry'
 import {
   compId,
   flattenRows,
   groupKeys,
+  groupKeysTo,
   layerIds,
   layerModel,
   layerRowKey,
@@ -353,5 +355,114 @@ describe('rowKeyTimes', () => {
     const rows = flattenRows(doc, en, {})
     expect(rowKeyTimes(rows.rows[1])).toEqual([0, 28, 60])
     expect(rowKeyTimes(rows.rows[2])).toEqual([])
+  })
+})
+
+/* Path edit mode pins Path rows: fixtures. */
+const ELLIPSE: NodePath = ['layers', 0, 'shapes', 0, 'it', 0]
+const pathRow = (nodes: readonly TreeNode[]): PropNode | undefined => {
+  for (const n of nodes) {
+    if (n.kind === 'property' && pathKey(n.path) === pathKey([...ELLIPSE, 'ks'])) return n
+    if (n.kind === 'group') {
+      const found = pathRow(n.children)
+      if (found) return found
+    }
+  }
+  return undefined
+}
+const triangle: BezierPath = {
+  c: true,
+  v: [
+    [0, 0],
+    [10, 0],
+    [0, 10],
+  ],
+  i: [
+    [0, 0],
+    [0, 0],
+    [0, 0],
+  ],
+  o: [
+    [0, 0],
+    [0, 0],
+    [0, 0],
+  ],
+}
+const withItem = (item: unknown): Animation => {
+  const doc = bounceDoc()
+  ;(doc.layers[0] as ShapeLayer).shapes[0] = {
+    ...(doc.layers[0] as ShapeLayer).shapes[0],
+    it: [item as never],
+  } as never
+  return doc
+}
+
+describe('pinned Path rows (path edit mode)', () => {
+  it('shows an ellipse as the Path it draws, static and outside the keyed properties', () => {
+    const doc = bounceDoc()
+    const ball = layerModel(doc.layers[0], ['layers', 0], en, [ELLIPSE])
+    expect(outline(ball.children)).toEqual([
+      'Transform',
+      '  Position',
+      '  Scale',
+      'Contents',
+      '  Ball',
+      '    Ellipse Path',
+      '      Path',
+    ])
+    const row = pathRow(ball.children)
+    expect(row).toMatchObject({
+      owner: ELLIPSE,
+      pinned: true,
+      convert: true,
+      meta: { value: 'path' },
+    })
+    expect((row?.prop.k as BezierPath | undefined)?.v).toHaveLength(4)
+    expect(ball.props.map((p) => pathKey(p.path))).toEqual(['layers/0/ks/p', 'layers/0/ks/s'])
+    // Memoized by the layer's own pins: pins elsewhere leave the plain model.
+    const plain = layerModel(doc.layers[0], ['layers', 0], en, [])
+    expect(plain).not.toBe(ball)
+    expect(
+      layerModel(doc.layers[0], ['layers', 0], en, [['layers', 1, 'shapes', 0, 'it', 0]]),
+    ).toBe(plain)
+  })
+
+  it('shows a static path item; once keyed it is an ordinary row', () => {
+    const still = withItem({ ty: 'sh', nm: 'Tri', ks: { a: 0, k: triangle } })
+    const row = pathRow(layerModel(still.layers[0], ['layers', 0], en, [ELLIPSE]).children)
+    expect(row).toMatchObject({ pinned: true, label: 'Path' })
+    expect(row?.convert).toBeUndefined()
+    expect(pathRow(layerModel(still.layers[0], ['layers', 0], en, []).children)).toBeUndefined()
+
+    const keyed = withItem({
+      ty: 'sh',
+      nm: 'Tri',
+      ks: {
+        a: 1,
+        k: [
+          { t: 0, s: [triangle] },
+          { t: 10, s: [triangle] },
+        ],
+      },
+    })
+    const model = layerModel(keyed.layers[0], ['layers', 0], en, [ELLIPSE])
+    expect(pathRow(model.children)?.pinned).toBeUndefined()
+    expect(model.props.map((p) => pathKey(p.path))).toContain(pathKey([...ELLIPSE, 'ks']))
+  })
+
+  it('opens the rows down to the pinned Path rows', () => {
+    const doc = bounceDoc()
+    const key = layerRowKey('', compId(null), 'i1')
+    const ball = layerModel(doc.layers[0], ['layers', 0], en, [ELLIPSE])
+    const open = groupKeysTo(key, ball.children, new Set([pathKey([...ELLIPSE, 'ks'])]))
+    expect([...open].sort()).toEqual(
+      [key, `${key}#shapes`, `${key}#shapes/0`, `${key}#shapes/0/it/0`].sort(),
+    )
+    const rows = flattenRows(doc, en, Object.fromEntries(open.map((k) => [k, true])), undefined, [
+      ELLIPSE,
+    ])
+    expect(rows.byKey.get(`${key}#shapes/0/it/0/ks`)?.kind).toBe('property')
+    const shadow = layerModel(doc.layers[1], ['layers', 1], en, [ELLIPSE])
+    expect(groupKeysTo('s', shadow.children, new Set([pathKey([...ELLIPSE, 'ks'])]))).toEqual([])
   })
 })

@@ -62,7 +62,14 @@ import {
   xToFrame,
   zoomLimits,
 } from './geometry'
-import { flattenRows, rowKeyTimes, summaryKeys, type FlatRow, type RowsResult } from './model'
+import {
+  flattenRows,
+  groupKeysTo,
+  rowKeyTimes,
+  summaryKeys,
+  type FlatRow,
+  type RowsResult,
+} from './model'
 import type { TimelineRuntime } from './runtime'
 import {
   clearKeySelection,
@@ -183,8 +190,13 @@ export class TimelineController implements TimelineRuntime {
   private lastFlatten: RowsResult | undefined
 
   /** Flattens rows, reusing unchanged row objects from the previous call. */
-  flatten(doc: Animation, t: Dict, expanded: Readonly<Record<string, boolean>>): RowsResult {
-    const result = flattenRows(doc, t, expanded, this.lastFlatten)
+  flatten(
+    doc: Animation,
+    t: Dict,
+    expanded: Readonly<Record<string, boolean>>,
+    pinned: readonly NodePath[],
+  ): RowsResult {
+    const result = flattenRows(doc, t, expanded, this.lastFlatten, pinned)
     this.lastFlatten = result
     return result
   }
@@ -429,6 +441,26 @@ export class TimelineController implements TimelineRuntime {
   /** Shows a layer's rows once the pending expansion has rendered (U, "reveal animated"). */
   revealExpanded(path: NodePath): void {
     this.pendingBlock = path
+  }
+
+  /**
+   * Opens the rows down to the Path rows of the shape items `items` (path edit mode pins them)
+   * and scrolls the first layer's rows into view.
+   */
+  revealPinned(items: readonly NodePath[]): void {
+    const paths = new Set(items.map((p) => pathKey([...p, 'ks'])))
+    const keys: string[] = []
+    let first: NodePath | null = null
+    for (const row of this.rowsResult.rows) {
+      if (row.kind !== 'layer') continue
+      const open = groupKeysTo(row.key, row.model.children, paths)
+      if (!open.length) continue
+      keys.push(...open)
+      first ??= row.model.path
+    }
+    if (!first) return
+    setExpanded(keys, true)
+    this.revealExpanded(first)
   }
 
   rows(): RowsResult {

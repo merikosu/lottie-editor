@@ -19,10 +19,11 @@ import { cn } from '@/lib/cn'
 import { hasModKey } from '@/lib/platform'
 import { findKeyframeAt, insertKeyframe } from '@/lottie/keyframes'
 import type { LayerKind } from '@/lottie/layers'
+import { isParametricShape, parametricToPath } from '@/lottie/path-edit'
 import { getAt, pathEquals, pathKey, setAt, type NodePath } from '@/lottie/path'
 import { getKeyframes, type AnyProperty } from '@/lottie/property'
 import { allKeyRefs, deleteKeys, normalizeLegacyKeys, type KeyRef } from '@/lottie/timeline-ops'
-import type { Layer } from '@/lottie/types'
+import type { Animation, Layer, ShapeItem } from '@/lottie/types'
 import { getDoc, selectNodes, updateDoc, useDocument } from '@/store/document'
 import { setFrame, usePlayback } from '@/store/playback'
 import { setHoverNode, useUi } from '@/store/ui'
@@ -473,7 +474,15 @@ function KeyNavigator({ node, row }: { node: PropNode; row: FlatRow }) {
   }
   const toggleKey = () => {
     const doc = getDoc()
-    const original = doc ? getAt<AnyProperty>(doc, node.path) : undefined
+    // A rectangle, ellipse or star in path edit mode: keyed as the path it draws.
+    const shape = node.convert && doc ? getAt<ShapeItem>(doc, node.owner) : undefined
+    const converted = isParametricShape(shape) ? parametricToPath(shape) : null
+    if (node.convert && !converted) return
+    const original = converted
+      ? (converted.ks as AnyProperty)
+      : doc
+        ? getAt<AnyProperty>(doc, node.path)
+        : undefined
     if (!original) return
     ctl.notePreferred(row)
     const history = t.timeline.history
@@ -489,7 +498,10 @@ function KeyNavigator({ node, row }: { node: PropNode; row: FlatRow }) {
     normalizeLegacyKeys(copy)
     const frameLocal = Math.round(local * 1000) / 1000
     insertKeyframe(copy, frameLocal)
-    updateDoc(history.addKey, (d) => setAt(d, node.path, copy), {
+    const apply = converted
+      ? (d: Animation) => setAt(d, node.owner, { ...converted, ks: copy })
+      : (d: Animation) => setAt(d, node.path, copy)
+    updateDoc(history.addKey, apply, {
       selection: (docAfter) => {
         const prop = getAt<AnyProperty>(docAfter, node.path)
         const index = prop ? findKeyframeAt(prop, frameLocal) : -1

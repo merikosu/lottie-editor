@@ -1,7 +1,8 @@
 /**
  * Path edit mode (Enter on a shape, like Figma's vector edit mode) on the built-in "bounce"
  * sample: points are dragged on the canvas, an ellipse becomes a path only once a point moves,
- * and keying the path animates the shape (edits at another frame add a keyframe there).
+ * and keying the path animates the shape (edits at another frame add a keyframe there). While
+ * the mode is on, the timeline shows the edited paths' Path rows, keyed there too.
  */
 import type { Locator, Page } from '@playwright/test'
 import { expect, pressShortcut, test, type Editor } from './support/app.ts'
@@ -23,6 +24,11 @@ async function drag(page: Page, from: { x: number; y: number }, dx: number, dy: 
   await page.mouse.move(from.x + dx / 2, from.y + dy / 2, { steps: 4 })
   await page.mouse.move(from.x + dx, from.y + dy, { steps: 4 })
   await page.mouse.up()
+}
+
+/** The timeline row of a Path property (`item` is the shape item path inside the layer). */
+function pathRow(editor: Editor, item: string): Locator {
+  return editor.timeline.locator(`[data-ctx="property"][data-row$="#${item}/ks"]`)
 }
 
 async function enterPathEdit(page: Page, editor: Editor): Promise<void> {
@@ -70,8 +76,10 @@ test('keying the path animates the shape: an edit at another frame adds a keyfra
   await enterPathEdit(page, editor)
   const key = page.getByTestId('path-key-button')
   await expect(key).toHaveAttribute('data-status', 'static')
+  await expect(key).toHaveText('Add keyframe')
   await key.click()
   await expect(key).toHaveAttribute('data-status', 'key')
+  await expect(key).toHaveText('Remove keyframe')
   await expect(editor.undoButton).toHaveAccessibleName('Undo Animate property')
 
   await editor.currentFrame.fill('20')
@@ -122,4 +130,32 @@ test('double-click adds a point on a segment; Delete removes the selected points
   await expect(page.getByTestId('viewport-edited').locator('svg circle[data-point]')).toHaveCount(8)
   // Delete removed a point, not the layer.
   await expect(editor.layer('Ball')).toBeVisible()
+})
+
+test('the timeline shows the edited paths before their first key; ◆ there keys the shape', async ({
+  page,
+  editor,
+}) => {
+  const ball = pathRow(editor, 'shapes/0/it/0')
+  const highlight = pathRow(editor, 'shapes/1/it/0')
+  await expect(ball).toHaveCount(0)
+  await enterPathEdit(page, editor)
+  // Opened down to the Path rows of both ellipses, though nothing is animated yet.
+  await expect(ball).toBeVisible()
+  await expect(ball).toContainText('Path')
+  await expect(highlight).toBeAttached()
+
+  await ball.getByRole('button', { name: 'Add keyframe at playhead' }).click()
+  await expect(editor.undoButton).toHaveAccessibleName('Undo Add keyframe')
+  await expect(ball.getByRole('button', { name: 'Remove keyframe at playhead' })).toBeVisible()
+
+  // Selecting the row (its shape) keeps the mode on.
+  await ball.click({ position: { x: 60, y: 10 } })
+  await expect(page.getByTestId('path-edit-chip')).toBeVisible()
+
+  // Done: the static row goes, the keyed one stays.
+  await page.getByTestId('path-edit-chip').getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByTestId('path-edit-chip')).toBeHidden()
+  await expect(highlight).toHaveCount(0)
+  await expect(ball).toBeVisible()
 })

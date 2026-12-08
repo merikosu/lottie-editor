@@ -2,7 +2,7 @@
  * Timeline rows.
  *
  * Every layer gets a tree of its ANIMATED properties (static ones never appear in the
- * timeline): Transform, Contents (shape groups → items → properties), Masks, Text, Time remap,
+ * timeline, except the Path rows of the shapes in path edit mode, see `pinnedPathItems`): Transform, Contents (shape groups → items → properties), Masks, Text, Time remap,
  * Effects and a catch-all "Other" so no keyframe is ever hidden. Trees are memoized per layer
  * object, so structural sharing keeps edits cheap: only the edited layer is rebuilt.
  *
@@ -15,9 +15,11 @@ import { layerKind, type LayerKind } from '@/lottie/layers'
 import { pathKey, type NodePath } from '@/lottie/path'
 import { getKeyframes, isAnimated, isPropertyLike, type AnyProperty } from '@/lottie/property'
 import { findPrecomp } from '@/lottie/traverse'
+import { isParametricShape, parametricToPath, pathAt } from '@/lottie/path-edit'
 import { isTextDocumentKeys, layerAnimatedProperties, type KeyRef } from '@/lottie/timeline-ops'
 import type { Animation, Effect, EffectValue, Layer, ShapeItem, Transform } from '@/lottie/types'
 import { isPrecompLayer, isSplitPosition } from '@/lottie/types'
+import { useUi } from '@/store/ui'
 import { LAYER_ROW_H, PROP_ROW_H } from './geometry'
 import { instanceMap, ROOT_MAP, type TimeMap } from './time-map'
 
@@ -48,6 +50,16 @@ export interface PropNode {
   textKeys: boolean
   /** Color stop count (gradients). */
   stops?: number
+  /**
+   * Shown only because path edit mode pinned it: a static path, outside every `props` list (no
+   * keys to summarize, select or shift).
+   */
+  pinned?: true
+  /**
+   * A rectangle, ellipse or star shown as the Path it draws: `path` does not exist yet, and
+   * keying it turns the shape (`owner`) into a path first.
+   */
+  convert?: true
 }
 
 export interface GroupNode {
@@ -94,6 +106,8 @@ interface Ctx {
   t: Dict
   layerPath: NodePath
   covered: Set<string>
+  /** Path keys of the layer's shape items whose Path row shows even when static. */
+  pins: ReadonlySet<string>
 }
 
 const relId = (ctx: Ctx, path: NodePath) => pathKey(path.slice(ctx.layerPath.length))
@@ -105,8 +119,11 @@ function propNode(
   label: string,
   owner: NodePath,
   meta: PropMeta,
+  pinned = false,
 ): PropNode | null {
-  if (!isPropertyLike(value) || !isTimelineAnimated(value)) return null
+  if (!isPropertyLike(value)) return null
+  const animated = isTimelineAnimated(value)
+  if (!animated && !pinned) return null
   ctx.covered.add(pathKey(path))
   return {
     kind: 'property',
@@ -117,7 +134,13 @@ function propNode(
     prop: value,
     meta,
     textKeys: isTextDocumentKeys(getKeyframes(value)),
+    ...(animated ? {} : { pinned: true as const }),
   }
+}
+
+/** The properties of `nodes` that have keys (pinned static rows have none). */
+function keyedProps(nodes: readonly TreeNode[]): PropNode[] {
+  return nodes.flatMap((c) => (c.kind === 'property' ? (c.pinned ? [] : [c]) : c.props))
 }
 
 function groupNode(
@@ -137,7 +160,7 @@ function groupNode(
     label,
     owner,
     children: kids,
-    props: kids.flatMap((c) => (c.kind === 'property' ? [c] : c.props)),
+    props: keyedProps(kids),
     shape,
   }
 }
@@ -259,17 +282,42 @@ const SHAPE_PROPS: Record<string, [string, PropLabel, PropMeta][]> = {
 
 const DASH_LABELS: Record<string, PropLabel> = { d: 'dash', g: 'gap', o: 'dashOffset' }
 
+/**
+ * The Path row of a rectangle, ellipse or star in path edit mode: the path it draws now, static
+ * (its own keys stay on its size, position… rows until keying converts it).
+ */
+function convertNode(ctx: Ctx, item: ShapeItem, path: NodePath): PropNode | null {
+  if (!isParametricShape(item)) return null
+  const converted = parametricToPath(item)
+  if (!converted) return null
+  const ks = [...path, 'ks']
+  return {
+    kind: 'property',
+    id: relId(ctx, ks),
+    path: ks,
+    label: ctx.t.timeline.props.path,
+    owner: path,
+    prop: { a: 0, k: pathAt(converted.ks, 0) } as AnyProperty,
+    meta: PATH,
+    textKeys: false,
+    pinned: true,
+    convert: true,
+  }
+}
+
 function shapeItemProps(ctx: Ctx, item: ShapeItem, path: NodePath): (TreeNode | null)[] {
   const labels = ctx.t.timeline.props
   const record = item as unknown as Record<string, unknown>
-  const out: (TreeNode | null)[] = []
+  const pinned = ctx.pins.has(pathKey(path))
+  const out: (TreeNode | null)[] = pinned ? [convertNode(ctx, item, path)] : []
   if (item.ty === 'gf' || item.ty === 'gs') {
     const colors = propNode(ctx, [...path, 'g', 'k'], item.g?.k, labels.colors, path, GRADIENT)
     if (colors) colors.stops = item.g?.p
     out.push(colors)
   }
   for (const [key, label, meta] of SHAPE_PROPS[item.ty] ?? []) {
-    out.push(propNode(ctx, [...path, key], record[key], labels[label], path, meta))
+    const pin = pinned && item.ty === 'sh' && key === 'ks'
+    out.push(propNode(ctx, [...path, key], record[key], labels[label], path, meta, pin))
   }
   if ((item.ty === 'st' || item.ty === 'gs') && Array.isArray(item.d)) {
     const dashes = item.d.map((dash, i) =>
@@ -479,8 +527,13 @@ function textNodes(ctx: Ctx, layer: Layer, layerPath: NodePath): GroupNode | nul
 
 /* ---------------------------------- Layers --------------------------------- */
 
-function buildLayerModel(layer: Layer, path: NodePath, t: Dict): LayerModel {
-  const ctx: Ctx = { t, layerPath: path, covered: new Set() }
+function buildLayerModel(
+  layer: Layer,
+  path: NodePath,
+  t: Dict,
+  pins: readonly string[],
+): LayerModel {
+  const ctx: Ctx = { t, layerPath: path, covered: new Set(), pins: new Set(pins) }
   const { groups, props } = t.timeline
   const index = path[path.length - 1] as number
   const children: (TreeNode | null)[] = [
@@ -525,18 +578,34 @@ function buildLayerModel(layer: Layer, path: NodePath, t: Dict): LayerModel {
     kind: layerKind(layer),
     name: layerDisplayName(layer, index, t),
     children: kids,
-    props: kids.flatMap((c) => (c.kind === 'property' ? [c] : c.props)),
+    props: keyedProps(kids),
   }
 }
 
 const modelCache = new WeakMap<Layer, { key: string; t: Dict; model: LayerModel }>()
 
-/** Animated-property tree of a layer (memoized per layer object, path and language). */
-export function layerModel(layer: Layer, path: NodePath, t: Dict): LayerModel {
-  const key = pathKey(path)
+/** Path keys of the pinned shape items (see `pinnedPathItems`) inside the layer at `path`. */
+function layerPins(path: NodePath, items: readonly NodePath[]): string[] {
+  if (items.length === 0) return []
+  const prefix = `${pathKey(path)}/`
+  return items.map(pathKey).filter((k) => k.startsWith(prefix))
+}
+
+/**
+ * Animated-property tree of a layer (memoized per layer object, path, language and the
+ * layer's pinned Path rows).
+ */
+export function layerModel(
+  layer: Layer,
+  path: NodePath,
+  t: Dict,
+  pinned: readonly NodePath[] = useUi.getState().pinnedPathItems,
+): LayerModel {
+  const pins = layerPins(path, pinned)
+  const key = [pathKey(path), ...pins].join('|')
   const cached = modelCache.get(layer)
   if (cached && cached.key === key && cached.t === t) return cached.model
-  const model = buildLayerModel(layer, path, t)
+  const model = buildLayerModel(layer, path, t, pins)
   modelCache.set(layer, { key, t, model })
   return model
 }
@@ -659,6 +728,31 @@ export function groupKeys(layerKey: string, nodes: readonly TreeNode[]): string[
   return out
 }
 
+/**
+ * Keys to open (the layer row and the groups on the way) so the property rows at `paths` show;
+ * empty when the layer has none of them.
+ */
+export function groupKeysTo(
+  layerKey: string,
+  nodes: readonly TreeNode[],
+  paths: ReadonlySet<string>,
+): string[] {
+  const out: string[] = []
+  const walk = (list: readonly TreeNode[]): boolean => {
+    let found = false
+    for (const node of list) {
+      if (node.kind === 'property') {
+        if (paths.has(pathKey(node.path))) found = true
+      } else if (walk(node.children)) {
+        out.push(`${layerKey}#${node.id}`)
+        found = true
+      }
+    }
+    return found
+  }
+  return walk(nodes) ? [layerKey, ...out] : []
+}
+
 function sameWindow(a: [number, number] | null, b: [number, number] | null): boolean {
   return a === b || (!!a && !!b && a[0] === b[0] && a[1] === b[1])
 }
@@ -687,6 +781,7 @@ export function flattenRows(
   t: Dict,
   expanded: Readonly<Record<string, boolean>>,
   previous?: RowsResult,
+  pinned: readonly NodePath[] = useUi.getState().pinnedPathItems,
 ): RowsResult {
   const rows: FlatRow[] = []
   let top = 0
@@ -749,7 +844,7 @@ export function flattenRows(
     layers.forEach((layer, i) => {
       if (!layer || typeof layer !== 'object') return
       const path = [...basePath, i]
-      const model = layerModel(layer, path, t)
+      const model = layerModel(layer, path, t, pinned)
       const key = layerRowKey(instance, compKey, ids[i])
       const precomp = isPrecompLayer(layer) ? findPrecomp(doc, layer.refId) : null
       const nested =

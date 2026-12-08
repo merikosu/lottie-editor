@@ -5,21 +5,30 @@
  * The mode edits the paths of the selection when it started (a layer's or group's paths, or the
  * selected path items). Rectangles, ellipses and stars are shown as the paths they draw and only
  * become paths when a point is first edited, so entering and leaving changes nothing. The mode
- * ends with Enter or Esc, or as soon as the selection changes.
+ * ends with Enter or Esc, or as soon as the selection moves elsewhere. While it is on, the
+ * timeline shows the edited paths' Path rows even before their first keyframe.
  */
 import { create } from 'zustand'
-import { getAt, isLayerPath, isShapePath, pathEquals, type NodePath } from '@/lottie/path'
+import {
+  getAt,
+  isLayerPath,
+  isPathPrefix,
+  isShapePath,
+  pathEquals,
+  type NodePath,
+} from '@/lottie/path'
 import { canEditPoints, isPathCapable } from '@/lottie/path-edit'
 import type { Animation, GroupShape, Layer, ShapeItem } from '@/lottie/types'
 import { isShapeLayer } from '@/lottie/types'
 import { getDoc, useDocument } from '@/store/document'
+import { setPinnedPathItems } from '@/store/ui'
 import { isLockedOnCanvas } from '../locks'
 
 /** Paths edited at once at most (a layer with hundreds of paths stays responsive). */
 export const MAX_PATH_TARGETS = 64
 
 export interface PathEditSession {
-  /** The selection when the mode started: when it changes the mode ends. */
+  /** The selection when the mode started: the mode ends when the selection leaves it. */
   owners: readonly NodePath[]
   /** Path-capable shape items whose points are shown (rect, ellipse, star or path). */
   targets: readonly NodePath[]
@@ -125,21 +134,38 @@ export function setSelectedPoints(keys: readonly string[]): void {
   usePathEdit.setState({ selected: [...new Set(keys)] })
 }
 
-const sameNodes = (a: readonly NodePath[], b: readonly NodePath[]) =>
-  a.length === b.length && a.every((p, i) => pathEquals(p, b[i]))
+/**
+ * True when a selection stays on what the session edits: each node is one of its owners or lies
+ * between an owner and an edited path (e.g. the shape item selected from its timeline row).
+ */
+function withinSession(session: PathEditSession, nodes: readonly NodePath[]): boolean {
+  return (
+    nodes.length > 0 &&
+    nodes.every(
+      (node) =>
+        session.owners.some((o) => pathEquals(o, node)) ||
+        (session.owners.some((o) => isPathPrefix(o, node)) &&
+          session.targets.some((t) => isPathPrefix(node, t))),
+    )
+  )
+}
 
 /**
- * Ends the mode when what it edits goes away: another selection, another document, or none of
- * its paths left (undo, deletion). Returns the unsubscribe function.
+ * Keeps the mode in step with the document: it ends when what it edits goes away (a selection
+ * elsewhere, another document, none of its paths left after an undo or a deletion), and the
+ * timeline is told which Path rows to show. Returns the unsubscribe function.
  */
 export function installPathEditGuards(): () => void {
   const offSelection = useDocument.subscribe(
     (s) => s.selection.nodes,
     (nodes) => {
       const session = usePathEdit.getState().session
-      if (session && !sameNodes(nodes, session.owners)) exitPathEdit()
+      if (session && !withinSession(session, nodes)) exitPathEdit()
     },
   )
+  const offPins = usePathEdit.subscribe((state, previous) => {
+    if (state.session !== previous.session) setPinnedPathItems([...(state.session?.targets ?? [])])
+  })
   const offDoc = useDocument.subscribe(
     (s) => s.doc,
     (doc) => {
@@ -155,6 +181,8 @@ export function installPathEditGuards(): () => void {
   )
   return () => {
     offSelection()
+    offPins()
     offDoc()
+    setPinnedPathItems([])
   }
 }
