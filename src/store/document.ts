@@ -235,11 +235,52 @@ function resolveSelection(
   opts: UpdateOptions | undefined,
   doc: Animation,
   current: Selection,
+  prev: Animation = doc,
 ): Selection {
   const next = opts?.selection
   if (typeof next === 'function') return next(doc)
   if (next) return next
-  return pruneSelection(doc, current)
+  return pruneSelection(doc, followKeyframes(prev, doc, current))
+}
+
+/**
+ * Keyframe refs are indices: an edit that adds or removes a key before a selected one (the key
+ * buttons at the playhead) shifts it, and the ref would name a neighbour, which Delete would
+ * then remove. Each selected key follows itself: the same object (immer keeps the keys an edit
+ * does not touch); else, when keys were added or removed, the key at the same time; it is
+ * dropped when it is gone.
+ */
+function followKeyframes(prev: Animation, next: Animation, sel: Selection): Selection {
+  if (prev === next || sel.keyframes.length === 0) return sel
+  type Key = { t?: unknown }
+  const keysAt = (doc: Animation, path: NodePath): Key[] | null => {
+    const prop = getAt<{ k?: unknown }>(doc, path)
+    return prop && Array.isArray(prop.k) ? (prop.k as Key[]) : null
+  }
+  let changed = false
+  const seen = new Set<string>()
+  const keyframes: KeyframeRef[] = []
+  for (const ref of sel.keyframes) {
+    const before = keysAt(prev, ref.path)
+    const after = keysAt(next, ref.path)
+    const key = before?.[ref.index]
+    let index = ref.index
+    if (before !== after && key && typeof key === 'object') {
+      index = after ? after.indexOf(key) : -1
+      // Same count: keys were edited in place (nudged, eased, reversed); the index still holds.
+      if (index < 0 && after && after.length === before!.length) index = ref.index
+      else if (index < 0 && after) index = after.findIndex((k) => k?.t === key.t)
+    }
+    if (index !== ref.index) changed = true
+    const id = `${pathKey(ref.path)}#${index}`
+    if (index < 0 || seen.has(id)) {
+      changed = true
+      continue
+    }
+    seen.add(id)
+    keyframes.push(index === ref.index ? ref : { ...ref, index })
+  }
+  return changed ? { ...sel, keyframes } : sel
 }
 
 function commit(
@@ -250,7 +291,7 @@ function commit(
   opts: UpdateOptions | undefined,
 ): void {
   const s = useDocument.getState()
-  const selectionAfter = resolveSelection(opts, nextDoc, s.selection)
+  const selectionAfter = resolveSelection(opts, nextDoc, s.selection, s.doc ?? nextDoc)
   const now = Date.now()
   const last = s.past[s.past.length - 1]
   let past: HistoryEntry[]

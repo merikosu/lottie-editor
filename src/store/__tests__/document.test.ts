@@ -7,6 +7,7 @@ import {
   loadDocument,
   redo,
   replaceDoc,
+  selectKeyframes,
   selectNodes,
   undo,
   updateDoc,
@@ -130,5 +131,55 @@ describe('gesture coalescing', () => {
     const s = useDocument.getState()
     expect(s.original?.nm).toBe('Original')
     expect(s.revision).not.toBe(s.savedRevision)
+  })
+})
+
+const opacityKeys = () => doc().layers[0].ks.o!.k as { t: number; s: number[] }[]
+const selectedKeyTimes = () =>
+  useDocument.getState().selection.keyframes.map((r) => opacityKeys()[r.index]?.t)
+
+describe('selected keyframes across edits', () => {
+  const path = ['layers', 0, 'ks', 'o']
+  const selected = selectedKeyTimes
+
+  beforeEach(() => {
+    updateDoc('Animate', (d) => {
+      d.layers[0].ks.o = {
+        a: 1,
+        k: [
+          { t: 0, s: [0] },
+          { t: 10, s: [50] },
+          { t: 20, s: [100] },
+        ],
+      } as never
+    })
+  })
+
+  it('follows a selected key when a key before it is removed or added', () => {
+    selectKeyframes([{ path, index: 2 }])
+    updateDoc('Remove key', (d) => {
+      ;(d.layers[0].ks.o!.k as unknown[]).splice(0, 1)
+    })
+    expect(selected()).toEqual([20])
+    updateDoc('Add key', (d) => {
+      ;(d.layers[0].ks.o!.k as unknown[]).unshift({ t: -5, s: [0] })
+    })
+    expect(selected()).toEqual([20])
+  })
+
+  it('drops a selected key that was removed, instead of naming its neighbour', () => {
+    selectKeyframes([{ path, index: 1 }])
+    updateDoc('Remove key', (d) => {
+      ;(d.layers[0].ks.o!.k as unknown[]).splice(1, 1)
+    })
+    expect(useDocument.getState().selection.keyframes).toEqual([])
+  })
+
+  it('keeps the index when keys are edited in place', () => {
+    selectKeyframes([{ path, index: 1 }])
+    updateDoc('Nudge', (d) => {
+      ;(d.layers[0].ks.o!.k as { t: number }[])[1].t = 11
+    })
+    expect(selected()).toEqual([11])
   })
 })
