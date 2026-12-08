@@ -46,6 +46,7 @@ import { hasMovingAncestor, moveOwner, transformPathOf } from './lib/move'
 import type { SnapGuide } from './lib/snap'
 import { anchorPoints, nodePlacements, precompFrameSize } from './lib/transforms'
 import { isLockedOnCanvas } from './locks'
+import { shownHandles, viewPathData, type PathHit, type ViewPath } from './path-edit/geometry'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 /** Outlines drawn per category at most (selecting 1000 layers must not stall playback). */
@@ -238,7 +239,7 @@ export function measureNodesBounds(
 /*                                   Drawing                                  */
 /* -------------------------------------------------------------------------- */
 
-type Tag = 'polygon' | 'rect' | 'path'
+type Tag = 'polygon' | 'rect' | 'path' | 'circle'
 
 /** Reuses SVG elements between frames (no DOM churn while playing). */
 class Pool<K extends Tag> {
@@ -539,6 +540,21 @@ export interface OverlayModel {
     offset: Point
     guides?: { x: SnapGuide | null; y: SnapGuide | null }
   } | null
+  /** Path edit mode: the paths' points and handles replace the selection's outline and gizmo. */
+  pathEdit?: PathEditOverlay | null
+}
+
+/** What path edit mode draws (view pixels, see path-edit/geometry). */
+export interface PathEditOverlay {
+  paths: readonly ViewPath[]
+  /** Selected points (vertex keys). */
+  selected: ReadonlySet<string>
+  /** What the pointer is over. */
+  hover: PathHit | null
+  /** Snapping guides of a points drag (document coordinates). */
+  guides?: { x: SnapGuide | null; y: SnapGuide | null } | null
+  /** Points marquee being dragged (view pixels). */
+  marquee?: Rect | null
 }
 
 /** The gizmo as last drawn, in view pixels (what the pointer can grab). */
@@ -557,6 +573,12 @@ export class Overlay {
   private readonly anchor: Pool<'path'>
   private readonly marquee: Pool<'rect'>
   private readonly guides: Pool<'path'>
+  private readonly pathOutline: Pool<'path'>
+  private readonly pathSegment: Pool<'path'>
+  private readonly pathHandleLine: Pool<'path'>
+  private readonly pathHandle: Pool<'path'>
+  private readonly pathPoint: Pool<'circle'>
+  private readonly pathPointSelected: Pool<'circle'>
   private readonly groups: SVGGElement[] = []
   private dpr = 1
   private gizmoView: GizmoView | null = null
@@ -584,6 +606,21 @@ export class Overlay {
     )
     this.anchor = new Pool(group(svg), 'path', 'fill-none stroke-accent [stroke-width:1px]')
     this.guides = new Pool(group(svg), 'path', 'fill-none stroke-accent [stroke-width:1px]')
+    // Path edit mode: the outline, the hovered segment, handles, then points on top.
+    this.pathOutline = new Pool(group(svg), 'path', outline)
+    this.pathSegment = new Pool(group(svg), 'path', 'fill-none stroke-accent [stroke-width:2px]')
+    this.pathHandleLine = new Pool(
+      group(svg),
+      'path',
+      'fill-none stroke-accent/60 [stroke-width:1px]',
+    )
+    this.pathHandle = new Pool(group(svg), 'path', 'fill-white stroke-accent [stroke-width:1px]')
+    this.pathPoint = new Pool(group(svg), 'circle', 'fill-white stroke-accent [stroke-width:1px]')
+    this.pathPointSelected = new Pool(
+      group(svg),
+      'circle',
+      'fill-accent stroke-white [stroke-width:1.5px]',
+    )
     // Handles are what the pointer grabs: above the pivot marker and snapping guides.
     this.handles = new Pool(group(svg), 'rect', 'fill-white stroke-accent [stroke-width:1px]')
     this.marquee = new Pool(group(svg), 'rect', 'fill-accent/8 stroke-accent [stroke-width:1px]')
@@ -600,6 +637,12 @@ export class Overlay {
       this.anchor,
       this.marquee,
       this.guides,
+      this.pathOutline,
+      this.pathSegment,
+      this.pathHandleLine,
+      this.pathHandle,
+      this.pathPoint,
+      this.pathPointSelected,
     ]
   }
 
@@ -639,6 +682,15 @@ export class Overlay {
   draw(model: OverlayModel): void {
     this.dpr = window.devicePixelRatio || 1
     for (const p of this.pools()) p.begin()
+
+    if (model.pathEdit) {
+      this.gizmoView = null
+      this.selectionView = []
+      this.shownView = []
+      this.drawPathEdit(model, model.pathEdit)
+      for (const p of this.pools()) p.end()
+      return
+    }
 
     const selectedKeys = new Set(model.selection.map(pathKey))
     const toView = (q: Quad): Quad => q.map((p) => docToLayout(model.layout, p)) as unknown as Quad
@@ -692,6 +744,71 @@ export class Overlay {
     }
 
     for (const p of this.pools()) p.end()
+  }
+
+  /**
+   * Path edit mode: each path's outline, the tangent handles of the selected points and their
+   * neighbours, and every point (selected ones filled), like Figma's vector edit mode.
+   */
+  private drawPathEdit(model: OverlayModel, pe: PathEditOverlay): void {
+    const px = (v: number) => Math.round(v * this.dpr) / this.dpr
+    const hover = pe.hover
+    for (const path of pe.paths) {
+      this.pathOutline.next().setAttribute('d', viewPathData(path))
+      if (hover?.kind === 'segment' && hover.target === path.target) {
+        const c = path.segments[hover.seg]
+        if (c) {
+          const f = (p: Point) => `${round2(p.x)},${round2(p.y)}`
+          this.pathSegment.next().setAttribute('d', `M${f(c[0])}C${f(c[1])} ${f(c[2])} ${f(c[3])}`)
+        }
+      }
+    }
+    const handles = shownHandles(pe.paths, pe.selected)
+    const r = 3.25
+    for (const path of pe.paths) {
+      for (const v of path.vertices) {
+        if (!handles.has(v.key)) continue
+        for (const which of ['i', 'o'] as const) {
+          const h = which === 'i' ? v.in : v.out
+          if (!h) continue
+          this.pathHandleLine
+            .next()
+            .setAttribute('d', `M${round2(v.at.x)},${round2(v.at.y)}L${round2(h.x)},${round2(h.y)}`)
+          const hovered =
+            hover?.kind === 'tangent' &&
+            hover.target === v.target &&
+            hover.index === v.index &&
+            hover.which === which
+          const s = hovered ? r + 1 : r
+          const x = px(h.x)
+          const y = px(h.y)
+          this.pathHandle
+            .next()
+            .setAttribute('d', `M${x},${y - s}L${x + s},${y}L${x},${y + s}L${x - s},${y}Z`)
+        }
+      }
+    }
+    for (const path of pe.paths) {
+      for (const v of path.vertices) {
+        const selected = pe.selected.has(v.key)
+        const hovered =
+          hover?.kind === 'vertex' && hover.target === v.target && hover.index === v.index
+        const el = (selected ? this.pathPointSelected : this.pathPoint).next()
+        el.setAttribute('cx', String(px(v.at.x)))
+        el.setAttribute('cy', String(px(v.at.y)))
+        el.setAttribute('r', String(hovered ? 4.5 : 3.5))
+        el.setAttribute('data-point', v.key)
+      }
+    }
+    if (pe.guides) this.snapGuides(model, pe.guides)
+    if (pe.marquee) {
+      const q = snapQuad(transformRect(pe.marquee, IDENTITY), this.dpr)
+      const el = this.marquee.next()
+      el.setAttribute('x', String(q[0].x))
+      el.setAttribute('y', String(q[0].y))
+      el.setAttribute('width', String(Math.max(0, q[2].x - q[0].x)))
+      el.setAttribute('height', String(Math.max(0, q[2].y - q[0].y)))
+    }
   }
 
   private quads(model: OverlayModel, path: NodePath): Quad[] {

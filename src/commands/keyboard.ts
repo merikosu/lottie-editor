@@ -28,8 +28,25 @@ function inPopover(target: EventTarget | null): boolean {
   return target instanceof Element && !!target.closest('[role="dialog"]')
 }
 
+/** Controls that Enter activates natively (a focused button, link or tab is pressed, not a shortcut). */
+function activatesOnEnter(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    !!target.closest(
+      'button, a[href], summary, [role="button"], [role="link"], [role="menuitem"], [role="option"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="treeitem"]',
+    )
+  )
+}
+
 export function handleShortcut(e: KeyboardEvent): boolean {
   if (e.defaultPrevented || e.isComposing) return false
+  const plainEnter =
+    (e.code === 'Enter' || e.code === 'NumpadEnter') &&
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    !e.shiftKey
+  if (plainEnter && activatesOnEnter(e.target)) return false
   const editable = isEditableTarget(e.target)
   const modal = inModalOverlay(e.target)
   const popover = !modal && inPopover(e.target)

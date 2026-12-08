@@ -4,6 +4,7 @@
  */
 import {
   Maximize,
+  PenTool,
   ScanSearch,
   SquareDashed,
   SquareFunction,
@@ -17,6 +18,13 @@ import type { NodePath } from '@/lottie/path'
 import { getDoc, useDocument } from '@/store/document'
 import { setPrefs, usePrefs, type CanvasBackground } from '@/store/prefs'
 import { BACKGROUNDS, nextBackground } from './backgrounds'
+import {
+  canEnterPathEdit,
+  enterPathEdit,
+  exitPathEdit,
+  installPathEditGuards,
+  isPathEditing,
+} from './path-edit/state'
 import {
   isViewportMounted,
   requestZoomToNodes,
@@ -130,6 +138,21 @@ export function register(): () => void {
       checked: () => usePrefs.getState().runExpressions,
       run: () => setPrefs((p) => ({ runExpressions: !p.runExpressions })),
     },
+    {
+      // Figma's vector edit mode: Enter shows the points of the selected shape's paths.
+      id: 'path.edit',
+      title: (t) => (isPathEditing() ? t.viewport.path.done : t.viewport.path.edit),
+      category: 'edit',
+      icon: PenTool,
+      shortcut: 'enter',
+      routes: ['edit'],
+      keywords: ['path', 'points', 'vertices', 'bezier', 'vector', 'контур', 'вершины', 'точки'],
+      enabled: () => hasDoc() && (isPathEditing() || canEnterPathEdit()),
+      run: () => {
+        if (isPathEditing()) exitPathEdit()
+        else enterPathEdit()
+      },
+    },
     ...backgroundCommands,
     {
       id: 'view.bg.cycle',
@@ -144,6 +167,7 @@ export function register(): () => void {
 
   const disposers = [
     registerCommands(commands),
+    installPathEditGuards(),
     on('zoom-to-node', ({ path }) => {
       if (!hasDoc()) return
       if (isViewportMounted() && zoomToNodes([path])) return

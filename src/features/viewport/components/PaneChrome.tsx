@@ -20,8 +20,12 @@ import { ThemePreviewBadge } from '@/features/themes'
 import { useT } from '@/i18n'
 import { cn } from '@/lib/cn'
 import { useDocument } from '@/store/document'
+import { usePlayback } from '@/store/playback'
 import { setPrefs, usePrefs } from '@/store/prefs'
 import { documentHasExpressions } from '../lib/expressions'
+import { pathTargetsAt } from '../path-edit/geometry'
+import { pathKeyStatus, togglePathKeys } from '../path-edit/gesture'
+import { exitPathEdit, usePathEdit, usePathEditing } from '../path-edit/state'
 import { dismissExpressionsNotice, useViewport } from '../store'
 
 /** Shared look of the chips floating over the canvas (11px, translucent panel, hairline). */
@@ -191,7 +195,8 @@ export function PaneTopBar({
         </div>
       )}
       {edited && (
-        <div className="flex min-w-0 flex-[1_1_320px] justify-center empty:hidden">
+        <div className="flex min-w-0 flex-[1_1_320px] justify-center gap-2 empty:hidden">
+          <PathEditChip />
           <PreviewErrorBanner onRetry={onRetry} />
         </div>
       )}
@@ -200,6 +205,79 @@ export function PaneTopBar({
           <ExpressionsNotice />
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * Key button of the edited paths (◇ static, ◈ animated, ◆ key at the playhead), like a
+ * property's key button in the inspector: a shape is animated by keying its path.
+ */
+function PathKeyButton() {
+  const t = useT()
+  const session = usePathEdit((s) => s.session)
+  const doc = useDocument((s) => s.doc)
+  const frame = usePlayback((s) => s.frame)
+  if (!session || !doc) return null
+  const targets = pathTargetsAt(doc, session.targets, frame)
+  if (!targets.length) return null
+  const status = pathKeyStatus(doc, targets)
+  const at = String(Math.round(frame * 100) / 100)
+  const label =
+    status === 'key'
+      ? t.inspector.key.remove(at)
+      : status === 'animated'
+        ? t.inspector.key.add(at)
+        : t.inspector.key.animate(at)
+  return (
+    <Tooltip content={label}>
+      <button
+        type="button"
+        aria-label={label}
+        aria-pressed={status === 'key'}
+        data-status={status}
+        data-testid="path-key-button"
+        onClick={() => togglePathKeys(targets, status)}
+        className={cn(
+          'inline-flex size-5 shrink-0 items-center justify-center rounded-sm transition-colors duration-100 hover:bg-hover',
+          status === 'static' && 'text-fg-muted hover:text-fg',
+          status === 'animated' && 'text-accent-text',
+          status === 'key' && 'text-accent',
+        )}
+      >
+        <svg width={10} height={10} viewBox="0 0 10 10" aria-hidden>
+          <path
+            d="M5 0.85 9.15 5 5 9.15 0.85 5Z"
+            fill={status === 'key' ? 'currentColor' : 'none'}
+            stroke="currentColor"
+            strokeWidth={1.2}
+            strokeLinejoin="round"
+          />
+          {status === 'animated' && <path d="M5 3.4 6.6 5 5 6.6 3.4 5Z" fill="currentColor" />}
+        </svg>
+      </button>
+    </Tooltip>
+  )
+}
+
+/** Path edit mode is on: what it is, how it works (tooltip), its key button and a way out. */
+function PathEditChip() {
+  const t = useT()
+  const editing = usePathEditing()
+  if (!editing) return null
+  return (
+    <div
+      className={cn(chipClass, 'pointer-events-auto h-7 shrink-0 gap-2 pr-1 pl-1 text-fg')}
+      data-pane-chrome=""
+      data-testid="path-edit-chip"
+    >
+      <PathKeyButton />
+      <Tooltip content={<span className="block max-w-72">{t.viewport.path.hint}</span>}>
+        <span className="cursor-default">{t.viewport.path.editing}</span>
+      </Tooltip>
+      <Button size="xs" variant="secondary" onClick={exitPathEdit}>
+        {t.viewport.path.doneButton}
+      </Button>
     </div>
   )
 }

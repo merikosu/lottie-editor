@@ -2,12 +2,14 @@
  * Sections for shape items (fills, strokes, gradients, geometry and modifiers). Each takes
  * one or more items of the same type so a multi-selection edits them together.
  */
-import { ArrowLeftRight, Hexagon, Info, Minus, Plus, Star as StarIcon } from 'lucide-react'
+import { ArrowLeftRight, Hexagon, Info, Minus, PenTool, Plus, Star as StarIcon } from 'lucide-react'
 import { useMemo } from 'react'
-import { Badge, IconButton, Section, Select, type ChangeGesture } from '@/components/ui'
+import { runCommand, useCommand } from '@/commands/registry'
+import { IconButton, Section, Select, type ChangeGesture } from '@/components/ui'
+import { usePathEditing } from '@/features/viewport'
 import { useT } from '@/i18n'
 import { getAt, type NodePath } from '@/lottie/path'
-import { evaluatePath, isAnimated } from '@/lottie/property'
+import { evaluatePath, type AnyProperty } from '@/lottie/property'
 import type {
   EllipseShape,
   FillShape,
@@ -30,6 +32,7 @@ import type {
 } from '@/lottie/types'
 import { updateDoc, useDocument } from '@/store/document'
 import { ColorProperty, ScalarProperty, VectorProperty } from '../components/fields'
+import { PropertyRow } from '../components/PropertyRow'
 import {
   CapButtIcon,
   CapRoundIcon,
@@ -456,6 +459,27 @@ export function GradientSection({
 /*                                  Geometry                                  */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Header button of rectangles, ellipses, stars and paths: drags their points on the canvas
+ * (path edit mode, the same as Enter on the canvas). Pressed while the mode is on.
+ */
+function EditPointsButton() {
+  const t = useT()
+  const editing = usePathEditing()
+  const command = useCommand('path.edit')
+  if (!command) return null
+  return (
+    <IconButton
+      icon={PenTool}
+      label={editing ? t.viewport.path.done : t.inspector.props.editPoints}
+      shortcut="enter"
+      active={editing}
+      tooltipSide="left"
+      onClick={() => runCommand('path.edit')}
+    />
+  )
+}
+
 function DirectionRow({ paths, items }: { paths: NodePath[]; items: { d?: number }[] }) {
   const t = useT()
   const p = t.inspector.props
@@ -483,7 +507,7 @@ export function RectSection({ paths, items, times }: ItemsProps<RectShape>) {
   const t = useT()
   const p = t.inspector.props
   return (
-    <Section id="inspector.rect" title={t.common.shapeTypes.rc}>
+    <Section id="inspector.rect" title={t.common.shapeTypes.rc} actions={<EditPointsButton />}>
       <VectorProperty
         label={p.size}
         axes={['W', 'H']}
@@ -517,7 +541,7 @@ export function EllipseSection({ paths, items, times }: ItemsProps<EllipseShape>
   const t = useT()
   const p = t.inspector.props
   return (
-    <Section id="inspector.ellipse" title={t.common.shapeTypes.el}>
+    <Section id="inspector.ellipse" title={t.common.shapeTypes.el} actions={<EditPointsButton />}>
       <VectorProperty
         label={p.size}
         axes={['W', 'H']}
@@ -544,7 +568,11 @@ export function StarSection({ paths, items, times }: ItemsProps<StarShape>) {
   const kind = commonValue(items.map((i) => (i.sy === 2 ? '2' : '1')))
   const star = items.some((i) => i.sy !== 2)
   return (
-    <Section id="inspector.star" title={kind === '2' ? t.common.polygon : t.common.shapeTypes.sr}>
+    <Section
+      id="inspector.star"
+      title={kind === '2' ? t.common.polygon : t.common.shapeTypes.sr}
+      actions={<EditPointsButton />}
+    >
       <InspectorRow label={p.shapeType}>
         <IconSegmented<'1' | '2'>
           value={kind}
@@ -634,15 +662,21 @@ export function PathSection({ paths, items, times }: ItemsProps<PathShape>) {
   const t = useT()
   const p = t.inspector.props
   const shape = evaluatePath(items[0].ks, times[0].frame)
-  const animated = items.some((i) => isAnimated(i.ks))
   return (
-    <Section id="inspector.path" title={t.common.shapeTypes.sh}>
-      <InspectorRow label={p.path}>
-        <span className="min-w-0 truncate text-sm text-fg-muted tabular-nums">
-          {p.vertices(shape?.v?.length ?? 0)}, {shape?.c === false ? p.open : p.closed}
-        </span>
-        {animated && <Badge tone="accent">{p.animatedPath}</Badge>}
-      </InspectorRow>
+    <Section id="inspector.path" title={t.common.shapeTypes.sh} actions={<EditPointsButton />}>
+      {/* The key button animates the shape: each key stores the whole path. */}
+      <PropertyRow
+        label={p.path}
+        targets={propTargets(paths, 'ks', times)}
+        props={pick(items, (i) => i.ks as AnyProperty)}
+        fallback={[]}
+      >
+        {() => (
+          <span className="min-w-0 truncate text-sm text-fg-muted tabular-nums">
+            {p.vertices(shape?.v?.length ?? 0)}, {shape?.c === false ? p.open : p.closed}
+          </span>
+        )}
+      </PropertyRow>
       <DirectionRow paths={paths} items={items} />
       <Note icon={<Info size={12} />} className="pl-5">
         {p.pathHint}

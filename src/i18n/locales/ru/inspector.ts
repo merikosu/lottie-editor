@@ -173,7 +173,9 @@ const inspector: typeof en = {
     closed: 'замкнутый',
     open: 'открытый',
     animatedPath: 'Анимирован',
-    pathHint: 'Редактирование вершин пока недоступно. Используйте After Effects или JSON.',
+    pathHint:
+      'Нажмите Enter на холсте, чтобы двигать вершины. Поставьте ключ, чтобы анимировать форму.',
+    editPoints: 'Редактировать вершины',
     trimStart: 'Начало',
     trimEnd: 'Конец',
     trimOffset: 'Смещение',

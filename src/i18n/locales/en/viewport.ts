@@ -104,6 +104,20 @@ const viewport = {
     if (kind === 'group') return `Duplicate ${pluralEn(n, 'group', 'groups')}`
     return `Duplicate ${pluralEn(n, 'item', 'items')}`
   },
+
+  /** Path edit mode (Enter on a shape): its points and handles are dragged on the canvas. */
+  path: {
+    edit: 'Edit path',
+    done: 'Finish editing path',
+    editing: 'Editing path',
+    doneButton: 'Done',
+    hint: 'Drag points and handles. Double-click a segment to add a point, Delete removes points, Alt drags one handle alone. Enter or Esc to finish.',
+    historyMove: 'Move path points',
+    historyHandle: 'Edit path handle',
+    historyAdd: 'Add path point',
+    historyDelete: (n: number) =>
+      n === 1 ? 'Delete path point' : `Delete ${pluralEn(n, 'path point', 'path points')}`,
+  },
 }
 
 export default viewport

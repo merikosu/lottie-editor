@@ -28,7 +28,7 @@ import { BACKGROUNDS } from '../backgrounds'
 
 /** Groups of command ids, separated in the menu (the first ones act on the selection). */
 const EDIT_GROUP = ['edit.copy', 'edit.paste', 'edit.duplicate', 'edit.delete']
-const NODE_GROUP = ['layer.rename']
+const NODE_GROUP = ['path.edit', 'layer.rename']
 /** Shown through the layer panel's own items (labels follow the selection's state). */
 const STATE_IDS = ['layer.toggleVisibility', 'layer.toggleLock']
 const ARRANGE_IDS = [
@@ -83,7 +83,8 @@ function MenuContents({ kind }: { kind: 'edited' | 'original' }) {
   const sections: ReactNode[] = []
   if (kind === 'edited' && selection.length > 0) {
     const edit = pick(EDIT_GROUP)
-    const node = pick(NODE_GROUP)
+    // Path editing only shows for shapes that have paths.
+    const node = pick(NODE_GROUP).filter((c) => c.id !== 'path.edit' || isCommandEnabled(c))
     const states = pick(STATE_IDS)
     const arrange = pick(ARRANGE_IDS)
     const look = pick(LOOK_GROUP)

@@ -19,8 +19,8 @@ import { previewDocument, subscribeActiveThemeRules } from '@/features/themes/pr
 import { getT } from '@/i18n'
 import { emit } from '@/lib/events'
 import { formatNumber } from '@/lib/format'
-import { hasModKey } from '@/lib/platform'
-import { getAt, isLayerPath, pathEquals, type NodePath } from '@/lottie/path'
+import { hasModKey, isEditableTarget } from '@/lib/platform'
+import { getAt, isLayerPath, isPathPrefix, pathEquals, type NodePath } from '@/lottie/path'
 import { findPrecomp } from '@/lottie/traverse'
 import type { Animation, Layer } from '@/lottie/types'
 import { isPrecompLayer, isTextLayer } from '@/lottie/types'
@@ -60,6 +60,24 @@ import { MoveGesture, type DragReadout } from './move-gesture'
 import { Overlay, measureNodeShapes, measureNodesBounds } from './overlay'
 import { TransformGesture, type TransformGrab, type TransformReadout } from './transform-gesture'
 import { PlayerBinding } from './player-binding'
+import {
+  hitPaths,
+  pathTargetsAt,
+  pointsInRect,
+  shownHandles,
+  viewPaths,
+  type PathHit,
+  type PathTarget,
+  type ViewPath,
+} from './path-edit/geometry'
+import {
+  PathEditGesture,
+  addPoint,
+  deletePoints,
+  nudgePoints,
+  type PathGrab,
+} from './path-edit/gesture'
+import { exitPathEdit, setSelectedPoints, usePathEdit, vertexKey } from './path-edit/state'
 import { isSpaceHeld, markSpacePanUsed, setPointerOverViewport, subscribeSpace } from './space-pan'
 import {
   consumePendingZoom,
@@ -135,6 +153,18 @@ interface Press {
   grab: TransformGrab | null
   /** Inside the selection's box: a drag moves the selection, a click selects as usual. */
   inside: boolean
+  /** Path edit mode: what the press grabbed (null: empty space, a drag draws a marquee). */
+  path?: { hit: PathHit | null; toggle: boolean }
+}
+
+/** UI where keys belong to the control (menus, dialogs, lists), not to the canvas. */
+function inOverlayUi(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    !!target.closest(
+      '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-modal-dialog], [cmdk-root]',
+    )
+  )
 }
 
 /** Text of the readout next to the pointer: the value, and a quieter detail. */
@@ -214,6 +244,13 @@ export class PaneController {
   private readonly mover = new MoveGesture()
   /** Resizing or rotating the selected node with the gizmo's handles. */
   private readonly transformer = new TransformGesture()
+  /** Dragging points or tangent handles in path edit mode. */
+  private readonly pathGesture = new PathEditGesture()
+  /** Path edit mode: points marquee (view pixels) and the selection it started from. */
+  private pathMarquee: { start: Point; end: Point; base: readonly string[] } | null = null
+  /** Path edit mode: what the pointer is over, and the paths as last drawn (view pixels). */
+  private pathHover: PathHit | null = null
+  private pathView: readonly ViewPath[] | null = null
   /** Readout parts (created on first use): the value and its detail. */
   private readoutParts: { main: HTMLSpanElement; detail: HTMLSpanElement } | null = null
   /** Marquee in progress: start in document coordinates (stable while zooming), end in view pixels. */
@@ -267,6 +304,7 @@ export class PaneController {
     if (this.marqueeRaf) cancelAnimationFrame(this.marqueeRaf)
     this.mover.cancel()
     this.transformer.cancel()
+    this.pathGesture.cancel()
     this.clearOwnHover()
     this.overlay?.destroy()
     this.binding.destroy()
@@ -345,6 +383,12 @@ export class PaneController {
           if (s.soloNodes !== prev.soloNodes) this.binding.configure({ solo: s.soloNodes })
         }),
       )
+      d.push(
+        usePathEdit.subscribe((s, prev) => {
+          if (s.session !== prev.session) this.onPathSessionChanged(s.session !== null)
+          this.invalidateOverlay()
+        }),
+      )
     }
     d.push(
       subscribeSpace((held) => {
@@ -380,6 +424,9 @@ export class PaneController {
     // Something else edited the document during a drag (undo, another panel): the drag is void.
     if (this.mover.active && doc !== this.mover.base) this.cancelMove(false)
     if (this.transformer.active && doc !== this.transformer.base) this.cancelTransform(false)
+    if (this.pathGesture.active && doc !== this.pathGesture.base) this.cancelPathDrag(false)
+    // Path edit mode draws the points from the document: they follow edits, undo and redo now.
+    if (usePathEdit.getState().session) this.invalidateOverlay()
     const id = useDocument.getState().meta?.id ?? null
     const newDocument = id !== this.docId
     this.docId = id
@@ -561,9 +608,27 @@ export class PaneController {
       return
     }
     const ui = useUi.getState()
+    const frame = usePlayback.getState().frame
+    const pathEdit = usePathEdit.getState()
+    let pathOverlay = null
+    if (pathEdit.session) {
+      // The points follow the drag's preview; otherwise the document at the playhead.
+      const doc = this.pathGesture.preview ?? s.doc
+      const paths = viewPaths(pathTargetsAt(doc, pathEdit.session.targets, frame), layout)
+      this.pathView = paths
+      pathOverlay = {
+        paths,
+        selected: new Set(pathEdit.selected),
+        hover: this.pathGesture.active ? null : this.pathHover,
+        guides: this.pathGesture.guides,
+        marquee: this.pathMarquee
+          ? rectFromPoints(this.pathMarquee.start, this.pathMarquee.end)
+          : null,
+      }
+    } else this.pathView = null
     overlay.draw({
       doc: s.doc,
-      frame: usePlayback.getState().frame,
+      frame,
       layout,
       svg: this.binding.renderer === 'svg' ? this.binding.player.svg : null,
       selection: s.selection.nodes,
@@ -576,6 +641,7 @@ export class PaneController {
           }
         : null,
       drag: this.mover.overlay ?? this.transformer.overlay,
+      pathEdit: pathOverlay,
     })
   }
 
@@ -612,12 +678,16 @@ export class PaneController {
       this.cancelMarquee()
       this.finishMove()
       this.finishTransform()
+      this.finishPathDrag()
+      this.endPathMarquee()
     })
     on('lostpointercapture', () => {
       this.endPan()
       this.cancelMarquee()
       this.finishMove()
       this.finishTransform()
+      this.finishPathDrag()
+      this.endPathMarquee()
     })
     on('wheel', (e) => this.onWheel(e), { passive: false })
     on('dblclick', (e) => this.onDoubleClick(e))
@@ -645,33 +715,56 @@ export class PaneController {
         this.updateTransform(this.pointer.x, this.pointer.y, e.shiftKey, hasModKey(e), e.altKey)
         return
       }
+      if (modifier && this.pathGesture.active && this.pointer) {
+        if (e.key === 'Alt') e.preventDefault()
+        this.updatePathDrag(this.pointer.x, this.pointer.y, e.shiftKey, hasModKey(e), e.altKey)
+        return
+      }
       // ⌘/Ctrl pressed or released while hovering switches between layer and deep hover.
       if ((e.key === 'Meta' || e.key === 'Control') && this.pointer && !this.pan && !this.press) {
         this.updateHover(this.pointer.x, this.pointer.y, hasModKey(e))
       }
     }
     // Esc cancels a marquee or a drag (before the global "deselect" shortcut sees it).
+    // In path edit mode it leaves the mode (instead of deselecting the layer).
     const onEscape = (e: KeyboardEvent) => {
-      const busy = this.marquee || this.mover.active || this.transformer.active
-      if (e.key !== 'Escape' || !busy) return
+      if (e.key !== 'Escape') return
+      const busy =
+        this.marquee ||
+        this.mover.active ||
+        this.transformer.active ||
+        this.pathGesture.active ||
+        this.pathMarquee
+      if (busy) {
+        e.preventDefault()
+        e.stopPropagation()
+        this.cancelMarquee()
+        this.cancelMove(true)
+        this.cancelTransform(true)
+        this.cancelPathDrag(true)
+        this.cancelPathMarquee()
+        return
+      }
+      if (!this.pathEditing() || isEditableTarget(e.target) || inOverlayUi(e.target)) return
       e.preventDefault()
       e.stopPropagation()
-      this.cancelMarquee()
-      this.cancelMove(true)
-      this.cancelTransform(true)
+      exitPathEdit()
     }
+    const onPathKey = (e: KeyboardEvent) => this.onPathKey(e)
     // Any gesture ends with a release (timeline drags, scrubs, pickers): a preview load that a
     // big file deferred while it ran is due.
     const onRelease = () => this.binding.endGesture()
     window.addEventListener('keydown', onModifier)
     window.addEventListener('keyup', onModifier)
     window.addEventListener('keydown', onEscape, true)
+    window.addEventListener('keydown', onPathKey, true)
     window.addEventListener('pointerup', onRelease, true)
     window.addEventListener('pointercancel', onRelease, true)
     this.disposers.push(() => {
       window.removeEventListener('keydown', onModifier)
       window.removeEventListener('keyup', onModifier)
       window.removeEventListener('keydown', onEscape, true)
+      window.removeEventListener('keydown', onPathKey, true)
       window.removeEventListener('pointerup', onRelease, true)
       window.removeEventListener('pointercancel', onRelease, true)
     })
@@ -697,6 +790,10 @@ export class PaneController {
       return
     }
     if (e.button !== 0) return
+    if (this.pathEditing()) {
+      this.pathPointerDown(e)
+      return
+    }
     const deep = hasModKey(e)
     const base = {
       x: e.clientX,
@@ -744,6 +841,8 @@ export class PaneController {
       this.press = null
       this.finishMove()
       this.finishTransform()
+      this.finishPathDrag()
+      this.endPathMarquee()
     }
     if (!this.press && isChromeTarget(e.target)) {
       // Over a chip or the banner: nothing on the canvas is targeted.
@@ -753,6 +852,10 @@ export class PaneController {
       return
     }
     this.updateCursor(e)
+    if (this.press?.path) {
+      this.pathPointerMove(e, this.press)
+      return
+    }
     if (this.press) {
       const press = this.press
       if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) > DRAG_THRESHOLD) {
@@ -784,6 +887,10 @@ export class PaneController {
     }
     const press = this.press
     this.press = null
+    if (press?.path) {
+      this.pathPointerUp(e, press)
+      return
+    }
     if (this.marquee) {
       this.finishMarquee()
       return
@@ -806,6 +913,7 @@ export class PaneController {
     this.pointer = null
     this.hideCursor()
     this.clearOwnHover()
+    this.setPathHover(null)
     if (!this.transformer.active) this.setGizmoCursor(null)
     if (e.buttons === 0) this.press = null
   }
@@ -1086,6 +1194,290 @@ export class PaneController {
   }
 
   /* ------------------------------------------------------------------------ */
+  /*                                 Path edit mode                           */
+  /* ------------------------------------------------------------------------ */
+
+  /** True while the edited pane shows the points of paths (see path-edit/state). */
+  private pathEditing(): boolean {
+    return this.overlay !== null && usePathEdit.getState().session !== null
+  }
+
+  private onPathSessionChanged(active: boolean): void {
+    if (!active) {
+      this.cancelPathDrag(true)
+      this.cancelPathMarquee()
+      if (this.press?.path) this.press = null
+    }
+    this.setPathHover(null)
+    this.clearOwnHover()
+    this.setGizmoCursor(null)
+  }
+
+  /** The session's paths at the playhead, as the document draws them. */
+  private currentPathTargets(): PathTarget[] {
+    const session = usePathEdit.getState().session
+    const doc = useDocument.getState().doc
+    if (!session || !doc) return []
+    return pathTargetsAt(doc, session.targets, usePlayback.getState().frame)
+  }
+
+  /** What a press at a client point grabs in path edit mode (paths as last drawn). */
+  private pathHitAt(clientX: number, clientY: number): PathHit | null {
+    const paths = this.pathView
+    if (!paths || isSpaceHeld()) return null
+    const handles = shownHandles(paths, new Set(usePathEdit.getState().selected))
+    return hitPaths(paths, this.localPoint({ clientX, clientY }), handles)
+  }
+
+  private setPathHover(hit: PathHit | null): void {
+    const a = this.pathHover
+    const same =
+      a === hit ||
+      (!!a &&
+        !!hit &&
+        a.kind === hit.kind &&
+        a.target === hit.target &&
+        (a.kind === 'segment'
+          ? hit.kind === 'segment' && a.seg === hit.seg
+          : hit.kind !== 'segment' &&
+            a.index === hit.index &&
+            (a.kind !== 'tangent' || (hit.kind === 'tangent' && a.which === hit.which))))
+    if (same) return
+    this.pathHover = hit
+    this.invalidateOverlay()
+  }
+
+  /** The two points of a segment. */
+  private segmentKeys(hit: Extract<PathHit, { kind: 'segment' }>): string[] {
+    const path = this.pathView?.find((p) => p.target === hit.target)
+    const n = path?.vertices.length ?? 0
+    if (!n) return []
+    return [vertexKey(hit.target, hit.seg), vertexKey(hit.target, (hit.seg + 1) % n)]
+  }
+
+  /**
+   * A press in path edit mode: a point is selected (Shift toggles it on click), a segment selects
+   * its two points, a handle is grabbed as it is; on empty space a drag draws a points marquee.
+   */
+  private pathPointerDown(e: PointerEvent): void {
+    const hit = this.pathHitAt(e.clientX, e.clientY)
+    const selected = usePathEdit.getState().selected
+    let toggle = false
+    if (hit?.kind === 'vertex') {
+      const key = vertexKey(hit.target, hit.index)
+      if (e.shiftKey) toggle = true
+      else if (!selected.includes(key)) setSelectedPoints([key])
+    } else if (hit?.kind === 'segment') {
+      const keys = this.segmentKeys(hit)
+      setSelectedPoints(e.shiftKey ? [...selected, ...keys] : keys)
+    }
+    // Edits are written at the playhead: it must not run away.
+    pause()
+    this.press = {
+      x: e.clientX,
+      y: e.clientY,
+      pointerId: e.pointerId,
+      moved: false,
+      marquee: false,
+      additive: e.shiftKey,
+      shift: e.shiftKey,
+      deep: false,
+      hit: null,
+      grab: null,
+      inside: false,
+      path: { hit, toggle },
+    }
+    this.els.root.setPointerCapture(e.pointerId)
+  }
+
+  private pathPointerMove(e: PointerEvent, press: Press): void {
+    const hit = press.path?.hit ?? null
+    if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) > DRAG_THRESHOLD) {
+      press.moved = true
+      this.setPathHover(null)
+      if (hit?.kind === 'vertex') {
+        // Shift-dragging an unselected point adds it to the points that move.
+        const key = vertexKey(hit.target, hit.index)
+        const selected = usePathEdit.getState().selected
+        if (!selected.includes(key)) setSelectedPoints([...selected, key])
+        this.beginPathDrag(press, { kind: 'points', target: hit.target, index: hit.index })
+      } else if (hit?.kind === 'segment') {
+        // The segment moves with its points; snapping follows the nearer one.
+        const [first, second] = this.segmentKeys(hit)
+        const index = Number((hit.t < 0.5 ? first : second)?.split(':')[1] ?? hit.seg)
+        this.beginPathDrag(press, { kind: 'points', target: hit.target, index })
+      } else if (hit?.kind === 'tangent') {
+        this.beginPathDrag(press, hit)
+      } else {
+        const start = this.localPoint({ clientX: press.x, clientY: press.y })
+        const base = press.additive ? usePathEdit.getState().selected : []
+        this.pathMarquee = { start, end: start, base }
+      }
+    }
+    if (this.pathGesture.active)
+      this.updatePathDrag(e.clientX, e.clientY, e.shiftKey, hasModKey(e), e.altKey)
+    if (this.pathMarquee) {
+      this.pathMarquee.end = this.localPoint(e)
+      const rect = rectFromPoints(this.pathMarquee.start, this.pathMarquee.end)
+      const inside = pointsInRect(this.pathView ?? [], rect)
+      setSelectedPoints([...this.pathMarquee.base, ...inside])
+      this.invalidateOverlay()
+    }
+  }
+
+  private pathPointerUp(e: PointerEvent, press: Press): void {
+    if (this.pathGesture.active) {
+      this.finishPathDrag()
+      return
+    }
+    if (this.pathMarquee) {
+      this.endPathMarquee()
+      return
+    }
+    if (press.moved || e.button !== 0) return
+    const hit = press.path?.hit ?? null
+    const selected = usePathEdit.getState().selected
+    if (hit?.kind === 'vertex' && press.path?.toggle) {
+      const key = vertexKey(hit.target, hit.index)
+      setSelectedPoints(
+        selected.includes(key) ? selected.filter((k) => k !== key) : [...selected, key],
+      )
+    } else if (!hit && !e.shiftKey) setSelectedPoints([])
+  }
+
+  private beginPathDrag(press: Press, grab: PathGrab): void {
+    const doc = useDocument.getState().doc
+    const start = this.docPoint(press.x, press.y)
+    if (!doc || !start) return
+    const selected = new Set(usePathEdit.getState().selected)
+    if (!this.pathGesture.begin(doc, this.currentPathTargets(), grab, selected, start)) return
+    if (!this.els.root.hasPointerCapture(press.pointerId))
+      this.els.root.setPointerCapture(press.pointerId)
+    this.invalidateOverlay()
+  }
+
+  /** `shift`: one axis / 45° handles; `free`: no snapping (⌘/Ctrl); `alt`: one handle alone. */
+  private updatePathDrag(
+    clientX: number,
+    clientY: number,
+    shift: boolean,
+    free: boolean,
+    alt: boolean,
+  ): void {
+    const point = this.docPoint(clientX, clientY)
+    const layout = this.layout
+    if (!point || !layout || !this.pathGesture.active) return
+    const preview = this.pathGesture.update(
+      point,
+      { shift, alt },
+      free ? null : SNAP_DISTANCE / layout.scaleX,
+    )
+    // Guides can change without the path changing.
+    this.invalidateOverlay()
+    if (preview) this.binding.request(preview, false, DRAG_RELOAD_INTERVAL, true)
+  }
+
+  /** Writes the drag to the document (one undo step); the last preview already shows it. */
+  private finishPathDrag(): void {
+    if (!this.pathGesture.active) return
+    this.pathGesture.finish()
+    this.binding.request(useDocument.getState().doc, false, DRAG_RELOAD_INTERVAL)
+    this.invalidateOverlay()
+  }
+
+  /** Drops the drag; `restore` shows the document as it is again (it was not changed). */
+  private cancelPathDrag(restore: boolean): void {
+    if (!this.pathGesture.active) return
+    const previewed = this.pathGesture.preview !== null
+    this.pathGesture.cancel()
+    this.press = null
+    if (restore && previewed) this.binding.restore(useDocument.getState().doc)
+    this.invalidateOverlay()
+  }
+
+  /** Ends the points marquee, keeping what it selected. */
+  private endPathMarquee(): void {
+    if (!this.pathMarquee) return
+    this.pathMarquee = null
+    this.invalidateOverlay()
+  }
+
+  /** Drops the points marquee and the selection it made (Esc). */
+  private cancelPathMarquee(): void {
+    if (!this.pathMarquee) return
+    const { base } = this.pathMarquee
+    this.pathMarquee = null
+    this.press = null
+    if (usePathEdit.getState().session) setSelectedPoints(base)
+    this.invalidateOverlay()
+  }
+
+  /**
+   * Double-click in path edit mode: on a segment it adds a point there; away from the edited
+   * shapes it leaves the mode (like Figma).
+   */
+  private pathDoubleClick(e: MouseEvent): void {
+    const hit = this.pathHitAt(e.clientX, e.clientY)
+    if (hit?.kind === 'segment') {
+      const target = this.currentPathTargets().find((t) => t.index === hit.target)
+      const index = target ? addPoint(target, hit.seg, hit.t) : null
+      if (index !== null) setSelectedPoints([vertexKey(hit.target, index)])
+      return
+    }
+    if (hit) return
+    const session = usePathEdit.getState().session
+    const stack = this.stackAt(e.clientX, e.clientY)
+    const onShape = stack.some((p) =>
+      session?.owners.some((o) => isPathPrefix(o, p) || isPathPrefix(p, o)),
+    )
+    if (!onShape) exitPathEdit()
+  }
+
+  /**
+   * Keys of path edit mode (window, capture phase): Delete / Backspace delete the selected
+   * points, arrows nudge them (Shift: 10 px), ⌘A / Ctrl+A selects every point.
+   */
+  private onPathKey(e: KeyboardEvent): void {
+    if (!this.pathEditing() || e.defaultPrevented || e.isComposing) return
+    if (isEditableTarget(e.target) || inOverlayUi(e.target)) return
+    const { selected } = usePathEdit.getState()
+    const mod = hasModKey(e)
+    const consume = () => {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !mod && !e.altKey) {
+      if (selected.length) {
+        consume()
+        if (!this.pathGesture.active && deletePoints(this.currentPathTargets(), selected) > 0)
+          setSelectedPoints([])
+        return
+      }
+      // Nothing to delete here: selected keyframes are still deleted, the layer is not.
+      if (useDocument.getState().selection.keyframes.length === 0) consume()
+      return
+    }
+    const arrows: Record<string, [number, number]> = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    }
+    const dir = arrows[e.key]
+    if (dir && selected.length && !mod && !e.altKey) {
+      consume()
+      if (this.pathGesture.active) return
+      const step = e.shiftKey ? 10 : 1
+      nudgePoints(this.currentPathTargets(), selected, dir[0] * step, dir[1] * step)
+      return
+    }
+    if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyA') {
+      consume()
+      setSelectedPoints((this.pathView ?? []).flatMap((p) => p.vertices.map((v) => v.key)))
+    }
+  }
+
+  /* ------------------------------------------------------------------------ */
   /*                                   Marquee                                */
   /* ------------------------------------------------------------------------ */
 
@@ -1217,6 +1609,12 @@ export class PaneController {
   private updateHover(clientX: number, clientY: number, deep: boolean): void {
     if (this.kind !== 'edited' || this.pan || this.mover.active || this.transformer.active) return
     if (isSpaceHeld()) return
+    if (this.pathEditing()) {
+      // Points, handles and segments are what the pointer targets: no layer hover.
+      this.clearOwnHover()
+      this.setPathHover(this.pathHitAt(clientX, clientY))
+      return
+    }
     // Over a handle: a press resizes or rotates the selection, it does not pick what is below.
     if (this.updateGizmoHover(clientX, clientY)) {
       this.clearOwnHover()
@@ -1251,6 +1649,10 @@ export class PaneController {
 
   private onDoubleClick(e: MouseEvent): void {
     if (isChromeTarget(e.target)) return
+    if (this.pathEditing()) {
+      this.pathDoubleClick(e)
+      return
+    }
     // Handles are for dragging: a double-click there does not drill into what is below.
     const gizmo = this.gizmoAt(e.clientX, e.clientY)
     if (gizmo && gizmo.kind !== 'inside') return
@@ -1286,6 +1688,8 @@ export class PaneController {
     // Right-click selects the node under the pointer first (Figma), keeping a multi-selection;
     // on a handle the menu is the selection's.
     if (this.kind !== 'edited') return
+    // Path edit mode keeps its selection (selecting another node would end the mode).
+    if (this.pathEditing()) return
     const gizmo = this.gizmoAt(e.clientX, e.clientY)
     if (gizmo && gizmo.kind !== 'inside') return
     const hit = this.pickAt(e.clientX, e.clientY, hasModKey(e) ? 'deep' : 'root')
