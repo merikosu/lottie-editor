@@ -9,12 +9,15 @@ import { cn } from '@/lib/cn'
  */
 export function StartPage({
   tagline,
+  actions,
   children,
   className,
   ...rest
 }: {
   /** One quiet line under the app name. */
   tagline: string
+  /** Buttons at the right end of the header (home: open, new, from a link). */
+  actions?: ReactNode
   children: ReactNode
   className?: string
   'data-testid'?: string
@@ -29,11 +32,12 @@ export function StartPage({
       {...rest}
     >
       <header className="mb-6 flex items-center gap-3 px-1">
-        <Logo size={28} />
-        <div className="min-w-0">
-          <h1 className="text-md font-semibold text-fg">{t.app.name}</h1>
+        <Logo size={32} />
+        <div className="min-w-0 flex-1">
+          <h1 className="text-lg font-semibold text-fg">{t.app.name}</h1>
           <p className="text-sm text-fg-muted">{tagline}</p>
         </div>
+        {actions && <div className="flex shrink-0 items-center gap-1">{actions}</div>}
       </header>
       {children}
     </div>

@@ -74,6 +74,9 @@ const io = {
       'water-buddy': 'Simple character, 7 layers',
       'spooky-letter': 'Letter morphs, sparkles',
     },
+    /** Badge of the large card on the home page (a different sample each day). */
+    featured: 'Sample of the day',
+    openFeatured: 'Open in editor',
     dialogTitle: 'Samples',
     dialogDescription: 'Opening a sample replaces the current animation. It stays in Recent.',
     dialogDescriptionNoAutosave: 'Opening a sample replaces the current animation.',

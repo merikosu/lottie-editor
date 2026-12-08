@@ -1,4 +1,4 @@
-import { Gauge, Paintbrush } from 'lucide-react'
+import { Gauge, Paintbrush, Upload } from 'lucide-react'
 import { useEffect } from 'react'
 import { navigate, useRouter } from '@/app/router'
 import { Kbd, MenuItem, Spinner } from '@/components/ui'
@@ -16,9 +16,9 @@ import {
 import { useT } from '@/i18n'
 import { cn } from '@/lib/cn'
 import { useDocument } from '@/store/document'
-import { optimizeRecent, optimizeSample } from './actions'
+import { optimizeRecent, optimizeSample, pickOwnFiles } from './actions'
 import { CurrentDocument } from './CurrentDocument'
-import { ServiceCards } from './ServiceCards'
+import { OpenActions, ServiceCards } from './ServiceCards'
 
 const FORMATS = ['.json', '.lottie', '.tgs', '.zip']
 const STEP_BACK = 'transition-opacity duration-150 ease-out'
@@ -68,6 +68,29 @@ function FormatsHint() {
   )
 }
 
+/** The last cell of the samples: a file of the user's own, chosen or dropped (it opens in the editor). */
+function OwnFileCell() {
+  const t = useT()
+  return (
+    <button
+      type="button"
+      onClick={pickOwnFiles}
+      data-testid="home-own-file"
+      className={cn(
+        'group flex h-full min-h-40 w-full flex-col items-center justify-center gap-1 rounded-xl px-4 py-6 text-center',
+        'border-[1.5px] border-dashed border-line-strong text-fg-subtle',
+        'transition-colors duration-150 hover:border-fg-faint hover:bg-surface-1',
+      )}
+    >
+      <span className="mb-2 flex size-11 items-center justify-center rounded-full bg-surface-2 text-fg-muted shadow-[inset_0_0_0_1px_var(--le-line)] transition-colors group-hover:text-fg">
+        <Upload size={18} />
+      </span>
+      <span className="text-base font-medium text-fg">{t.home.ownFile.title}</span>
+      <span className="text-xs text-balance">{t.home.ownFile.hint}</span>
+    </button>
+  )
+}
+
 /** Home: the three services (each a drop target), the open animation, recent files and samples. */
 export function HomePage() {
   const t = useT()
@@ -105,7 +128,7 @@ export function HomePage() {
   )
 
   return (
-    <StartPage tagline={t.home.tagline} data-testid="home">
+    <StartPage tagline={t.home.tagline} actions={<OpenActions />} data-testid="home">
       {/* While files are dragged the cards are the drop targets: everything else steps back. */}
       <div className={cn(STEP_BACK, dragging && 'opacity-40')}>
         <CurrentDocument />
@@ -122,6 +145,8 @@ export function HomePage() {
         />
         <SamplesSection
           className="mt-10"
+          layout="bento"
+          extra={<OwnFileCell />}
           onOpen={(id) => void openSample(id, 'edit')}
           menuItems={sampleMenu}
         />

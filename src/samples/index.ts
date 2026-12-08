@@ -138,6 +138,14 @@ export const BASIC_SAMPLES: SampleInfo[] = [
   },
 ]
 
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** The gallery sample shown large on the home page: a different one each local calendar day. */
+export function featuredSample(date: Date = new Date()): SampleInfo {
+  const day = Math.floor((date.getTime() - date.getTimezoneOffset() * 60_000) / DAY_MS)
+  return SAMPLES[((day % SAMPLES.length) + SAMPLES.length) % SAMPLES.length]
+}
+
 /** A sample by id, from the gallery or the basic ones. */
 export function findSample(id: string): SampleInfo | undefined {
   return SAMPLES.find((s) => s.id === id) ?? BASIC_SAMPLES.find((s) => s.id === id)

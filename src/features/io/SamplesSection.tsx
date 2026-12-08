@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useT } from '@/i18n'
-import { SampleGrid } from './SampleGrid'
+import { SampleGrid, type SampleLayout } from './SampleGrid'
 
 /** Id of the samples section of the start pages (the "Samples…" command scrolls to it). */
 export const SAMPLES_SECTION_ID = 'le-samples'
@@ -9,11 +9,16 @@ export const SAMPLES_SECTION_ID = 'le-samples'
 export function SamplesSection({
   onOpen,
   menuItems,
+  layout,
+  extra,
   className,
 }: {
   onOpen: (id: string) => void
   /** Extra context menu items for a card. */
   menuItems?: (id: string) => ReactNode
+  layout?: SampleLayout
+  /** A last cell after the samples (bento only). */
+  extra?: ReactNode
   className?: string
 }) {
   const t = useT()
@@ -25,7 +30,7 @@ export function SamplesSection({
         </h2>
         <span className="truncate text-xs text-fg-subtle">{t.io.welcome.samplesHint}</span>
       </div>
-      <SampleGrid onOpen={onOpen} menuItems={menuItems} />
+      <SampleGrid onOpen={onOpen} menuItems={menuItems} layout={layout} extra={extra} />
     </section>
   )
 }

@@ -93,6 +93,10 @@
   --color-warning-subtle: var(--le-warning-subtle);
   --color-success: var(--le-success);
   --color-success-subtle: var(--le-success-subtle);
+  /* The three services (home tiles): a hue each, for their icons only. */
+  --color-service-edit: var(--le-service-edit);
+  --color-service-customize: var(--le-service-customize);
+  --color-service-optimize: var(--le-service-optimize);
 
   /* Layer type label colors (icons, timeline bars) */
   --color-label-shape: var(--le-label-shape);
@@ -144,6 +148,9 @@
   --le-warning-subtle: rgb(232 169 59 / 0.14);
   --le-success: #3fbf7f;
   --le-success-subtle: rgb(63 191 127 / 0.14);
+  --le-service-edit: #7ea6ff;
+  --le-service-customize: #eb7fd6;
+  --le-service-optimize: #4cc98d;
 
   --le-label-shape: #5b8def;
   --le-label-precomp: #9a83e0;
@@ -196,6 +203,9 @@
   --le-warning-subtle: rgb(214 150 30 / 0.14);
   --le-success: #1f9a5e;
   --le-success-subtle: rgb(31 154 94 / 0.1);
+  --le-service-edit: #2563dc;
+  --le-service-customize: #b4389a;
+  --le-service-optimize: #1f9a5e;
 
   --le-label-shape: #3d74e0;
   --le-label-precomp: #7b61d1;

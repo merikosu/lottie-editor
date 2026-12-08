@@ -12,6 +12,8 @@ export interface LottiePreviewProps {
   poster?: number
   /** Play in a loop (e.g. while the card is hovered). */
   playing?: boolean
+  /** Play in a loop whenever the preview is on screen, not only while `playing`. */
+  autoplay?: boolean
   className?: string
 }
 
@@ -26,37 +28,43 @@ function showPoster(anim: AnimationItem, poster: number): void {
 
 /**
  * Small live preview (lottie-web SVG renderer). The player is created lazily when the element
- * comes near the viewport and destroyed on unmount; it shows a still frame until `playing`.
- * Expressions never run here.
+ * comes near the viewport and destroyed on unmount; it shows a still frame until `playing` (or,
+ * with `autoplay`, while it is near the viewport). Reduced motion keeps it still. Frames are drawn
+ * at the animation's own rate, not the display's, and expressions never run here.
  */
 export function LottiePreview({
   source,
   poster = 1 / 3,
   playing = false,
+  autoplay = false,
   className,
 }: LottiePreviewProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const animRef = useRef<AnimationItem | null>(null)
-  const playingRef = useRef(playing)
-  const posterRef = useRef(poster)
+  // Created once near the viewport; with autoplay, also whether it is near right now.
   const [visible, setVisible] = useState(false)
+  const [near, setNear] = useState(false)
   const [failed, setFailed] = useState(false)
+  const active = playing || (autoplay && near)
+  const activeRef = useRef(active)
+  const posterRef = useRef(poster)
 
   useEffect(() => {
     const el = hostRef.current
     if (!el) return
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setVisible(true)
-          observer.disconnect()
-        }
+        const isNear = entries.some((e) => e.isIntersecting)
+        setNear(isNear)
+        if (!isNear) return
+        setVisible(true)
+        if (!autoplay) observer.disconnect()
       },
       { rootMargin: '160px' },
     )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [])
+  }, [autoplay])
 
   useEffect(() => {
     const host = hostRef.current
@@ -84,8 +92,10 @@ export function LottiePreview({
             runExpressions: false,
           } as never,
         })
+        // Whole frames only: a 120 Hz display would otherwise draw twice as many for nothing.
+        anim.setSubframe(false)
         animRef.current = anim
-        if (playingRef.current && !reducedMotion()) anim.play()
+        if (activeRef.current && !reducedMotion()) anim.play()
         else showPoster(anim, posterRef.current)
       } catch (err) {
         console.warn('Preview failed', err)
@@ -103,13 +113,13 @@ export function LottiePreview({
   }, [visible, source])
 
   useEffect(() => {
-    playingRef.current = playing
+    activeRef.current = active
     posterRef.current = poster
     const anim = animRef.current
     if (!anim) return
-    if (playing && !reducedMotion()) anim.play()
+    if (active && !reducedMotion()) anim.play()
     else showPoster(anim, poster)
-  }, [playing, poster])
+  }, [active, poster])
 
   return (
     <div

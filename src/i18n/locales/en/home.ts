@@ -1,24 +1,21 @@
 /** Strings of the "home" feature (the start page). Keep keys in sync with ../ru/home.ts (type-checked). */
 const home = {
-  tagline:
-    'Edit, customize and optimize Lottie animations in your browser. Files stay on this device.',
+  tagline: 'Edit, customize and optimize Lottie in your browser. Files stay on this device.',
 
   services: {
     edit: {
-      description: 'Full control: layers, keyframes, easing, timing and the JSON.',
+      description: 'Layers, keyframes and the JSON',
       action: 'Open file…',
       drop: 'Drop to edit',
       dropHint: 'Opens in the editor',
     },
     customize: {
-      description: 'Put your logo, brand colors and texts into a ready-made animation.',
-      action: 'Choose a Lottie…',
+      description: 'Your logo, colors and texts',
       drop: 'Drop to customize',
       dropHint: 'Opens in Customize',
     },
     optimize: {
-      description: 'Make files smaller without visible changes, verified frame by frame.',
-      action: 'Optimize files…',
+      description: 'Smaller files, the same look',
       drop: 'Drop to optimize',
       dropHint: 'Adds them to the optimizer queue',
     },
@@ -29,6 +26,12 @@ const home = {
   newAnimation: 'New animation',
   openUrl: 'Open from URL…',
   hint: 'Drop files on a card, or paste JSON or a link',
+
+  /** The last cell of the samples: open a file of your own. */
+  ownFile: {
+    title: 'Your own file',
+    hint: 'Drop a .json, .lottie or .tgs here',
+  },
 
   current: {
     label: 'Open animation',

@@ -12,6 +12,7 @@ import {
   explainUnhandledFiles,
   notifyError,
   openFiles,
+  pickFiles,
   readDocument,
   type DocumentRoute,
   type RecentEntry,
@@ -113,4 +114,9 @@ export async function optimizeSample(id: string): Promise<void> {
   } catch (err) {
     notifyError(describeOpenError(err, `${id}.json`, getT()))
   }
+}
+
+/** Lets the user choose files of their own to open in the editor. */
+export function pickOwnFiles(): void {
+  pickFiles((files) => void openInService('edit', files))
 }

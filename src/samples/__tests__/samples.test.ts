@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { fromObject } from '@/lottie/document'
 import { forEachLayer } from '@/lottie/traverse'
-import { BASIC_SAMPLES, SAMPLES, findSample, type SampleInfo } from '..'
+import { BASIC_SAMPLES, SAMPLES, featuredSample, findSample, type SampleInfo } from '..'
 
 describe('built-in samples', () => {
   it('have unique ids and can be found', () => {
@@ -11,6 +11,18 @@ describe('built-in samples', () => {
     expect(findSample('astral-shard')?.name).toBe('Fire crystal')
     expect(findSample('bounce')?.name).toBe('Bouncing ball')
     expect(findSample('nope')).toBeUndefined()
+  })
+
+  it('features a different gallery sample each local day, cycling through all of them', () => {
+    const seen = new Set<string>()
+    for (let d = 0; d < SAMPLES.length; d++) {
+      seen.add(featuredSample(new Date(2026, 11, 8 + d, 12)).id)
+    }
+    expect(seen.size).toBe(SAMPLES.length)
+    // Morning and night of the same local day agree.
+    expect(featuredSample(new Date(2026, 11, 8, 0, 5)).id).toBe(
+      featuredSample(new Date(2026, 11, 8, 23, 55)).id,
+    )
   })
 
   // The gallery holds real-world stickers; the basic samples are tiny hand-made files.

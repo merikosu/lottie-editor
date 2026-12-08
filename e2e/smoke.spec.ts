@@ -9,21 +9,26 @@ test('home renders the three services and the samples', async ({ page }) => {
   await page.goto('./')
   await expect(page).toHaveTitle('Lottie Editor')
   await expect(page.getByRole('heading', { level: 1, name: 'Lottie Editor' })).toBeVisible()
+  await expect(page.getByTestId('home-open-edit')).toContainText('Open file…')
 
-  const services = [
-    { name: 'Editor', action: 'Open file…' },
-    { name: 'Customize', action: 'Choose a Lottie…' },
-    { name: 'Optimizer', action: 'Optimize files…' },
-  ]
-  for (const { name, action } of services) {
+  for (const name of ['Editor', 'Customize', 'Optimizer']) {
     const card = page.getByRole('region', { name, exact: true })
     await expect(card.getByRole('heading', { level: 2, name })).toBeVisible()
-    await expect(card.getByRole('button', { name: action })).toBeEnabled()
+    await expect(card.getByRole('button', { name, exact: true })).toBeEnabled()
   }
 
-  const samples = page.getByRole('region', { name: 'Samples' }).getByRole('listitem')
-  await expect(samples).toHaveCount(8)
-  await expect(samples.first()).toContainText('Fire crystal')
+  // Eight samples, the sample of the day first (and large), then a cell for a file of your own.
+  const samples = page.getByRole('region', { name: 'Samples' })
+  await expect(samples.getByRole('button', { name: /512 × 512/ })).toHaveCount(8)
+  await expect(samples.getByRole('listitem').first()).toContainText('Sample of the day')
+  await expect(samples.getByRole('listitem').last()).toContainText('Your own file')
+})
+
+test('a service card switches to its service', async ({ page }) => {
+  await page.goto('./')
+  await page.getByRole('region', { name: 'Optimizer', exact: true }).getByRole('button').click()
+  await expect(page).toHaveURL(/#\/optimize$/)
+  await expect(page.getByTestId('opt-start')).toBeVisible()
 })
 
 // Each route from a cold start (a fresh page load, not a hash change of a running app).

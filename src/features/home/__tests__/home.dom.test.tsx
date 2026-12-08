@@ -14,6 +14,7 @@ vi.mock('../actions', () => ({
   optimizeDocument: vi.fn(async () => {}),
   optimizeRecent: vi.fn(async () => {}),
   optimizeSample: vi.fn(async () => {}),
+  pickOwnFiles: vi.fn(),
 }))
 
 vi.mock('@/features/io', async () => {
@@ -89,12 +90,21 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('service cards', () => {
-  it('shows the three services with their main actions', () => {
+  it('shows the three services, and the ways to open a file in the header', () => {
     renderHome()
     for (const route of ['edit', 'customize', 'optimize']) expect(stateOf(route)).toBe('idle')
+    expect(screen.getByRole('button', { name: 'Customize' })).toBe(
+      screen.getByTestId('home-go-customize'),
+    )
     expect(screen.getByTestId('home-open-edit').textContent).toContain('Open file')
-    expect(screen.getByTestId('home-open-customize').textContent).toContain('Choose a Lottie')
-    expect(screen.getByTestId('home-open-optimize').textContent).toContain('Optimize files')
+    expect(screen.getByTestId('home-new')).toBeTruthy()
+    expect(screen.getByTestId('home-url')).toBeTruthy()
+  })
+
+  it('switches to a service when its card is clicked', () => {
+    renderHome()
+    fireEvent.click(screen.getByTestId('home-go-optimize'))
+    expect(currentRoute()).toBe('optimize')
   })
 
   it('turns into drop zones while animation files are dragged, the editor by default', () => {
