@@ -22,7 +22,7 @@ import { setFrame } from '@/store/playback'
 import { mapForPath } from '../actions'
 import { restoreProps, snapshotProps, wantsSnap, type TimelineController } from '../controller'
 import { startDrag } from '../drag'
-import { formatFrame, snapDelta, tickSpec, ticksInRange, TRACK_PAD } from '../geometry'
+import { formatFrame, snapDelta, tickOrigin, tickSpec, ticksInRange, TRACK_PAD } from '../geometry'
 import {
   clearKeySelection,
   indexSelection,
@@ -395,7 +395,7 @@ export class GraphController {
     ctx.fillStyle = palette.grid
     const from = Math.max(ip, vp.frame(0) - spec.major)
     const to = Math.min(op, vp.frame(width) + spec.major)
-    for (const f of ticksInRange(from, to, spec.major)) {
+    for (const f of ticksInRange(from, to, spec.major, tickOrigin(ip, units))) {
       ctx.fillRect(Math.round(vp.x(f)), 0, 1, this.height)
     }
     // Value: nice steps, zero a little stronger.

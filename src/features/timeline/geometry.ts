@@ -113,6 +113,15 @@ export function tickSpec(ppf: number, fps: number, units: TimeUnits): TickSpec {
   return { minor, major }
 }
 
+/**
+ * Frame the ruler counts from. Frames are absolute (as the frame field shows them); seconds
+ * count from the start of the animation, like the timecode next to it, so an animation whose
+ * `ip` is 60 at 60 fps starts at "0s", not "1s".
+ */
+export function tickOrigin(ip: number, units: TimeUnits): number {
+  return units === 'seconds' ? ip : 0
+}
+
 /** Tick positions (frames) of `step` inside [from, to], aligned to `origin`. */
 export function ticksInRange(from: number, to: number, step: number, origin = 0): number[] {
   if (!(step > 0) || to < from) return []

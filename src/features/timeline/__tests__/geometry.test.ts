@@ -12,6 +12,7 @@ import {
   ppfToSlider,
   sliderToPpf,
   snapDelta,
+  tickOrigin,
   tickSpec,
   ticksInRange,
   TRACK_PAD,
@@ -105,6 +106,20 @@ describe('ruler ticks', () => {
     expect(formatTickLabel(0, 30, 'seconds', 'с')).toBe('0с')
     expect(formatTickLabel(90 * 30, 30, 'seconds', 's')).toBe('1:30')
     expect(formatTickLabel(12, 0, 'seconds', 's')).toBe('12')
+  })
+
+  it('counts seconds from the start of the animation, frames from 0', () => {
+    // ip 60 at 60 fps: the timecode shows 0:00.00 there, and so does the ruler.
+    expect(tickOrigin(60, 'seconds')).toBe(60)
+    expect(tickOrigin(60, 'frames')).toBe(0)
+    const origin = tickOrigin(45, 'seconds')
+    const ticks = ticksInRange(45, 105, 30, origin)
+    expect(ticks).toEqual([45, 75, 105])
+    expect(ticks.map((f) => formatTickLabel(f - origin, 30, 'seconds', 's'))).toEqual([
+      '0s',
+      '1s',
+      '2s',
+    ])
   })
 })
 

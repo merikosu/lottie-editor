@@ -56,6 +56,7 @@ import {
   SNAP_PX,
   snapDelta,
   tickSpec,
+  tickOrigin,
   ticksInRange,
   uniqueSorted,
   xToFrame,
@@ -491,21 +492,33 @@ export class TimelineController implements TimelineRuntime {
     const to = Math.min(op, xToFrame(this.scrollX + width, ip, ppf) + spec.major)
     const px = (f: number) => Math.round((frameToX(f, ip, ppf) - this.scrollX) * dpr) / dpr
     const hair = 1 / dpr
+    const origin = tickOrigin(ip, units)
 
     // Layout (24px): work-area strip on top, labels, then ticks along the bottom edge.
     ctx.fillStyle = this.colors.minor
-    for (const f of ticksInRange(from, to, spec.minor)) {
-      if (Math.abs(f / spec.major - Math.round(f / spec.major)) < 1e-6) continue
+    for (const f of ticksInRange(from, to, spec.minor, origin)) {
+      const n = (f - origin) / spec.major
+      if (Math.abs(n - Math.round(n)) < 1e-6) continue
       ctx.fillRect(px(f), height - 4, Math.max(hair, 1), 4)
     }
     ctx.font = this.colors.font
     ctx.textBaseline = 'alphabetic'
-    for (const f of ticksInRange(from, to, spec.major)) {
+    let labelEnd = -Infinity
+    for (const f of ticksInRange(from, to, spec.major, origin)) {
       const x = px(f)
       ctx.fillStyle = this.colors.major
       ctx.fillRect(x, height - 8, Math.max(hair, 1), 8)
       ctx.fillStyle = this.colors.label
-      ctx.fillText(formatTickLabel(f, fps, units, t.common.secondsShort), x + 4, height - 7)
+      const label = formatTickLabel(f - origin, fps, units, t.common.secondsShort)
+      const labelWidth = ctx.measureText(label).width
+      let labelX = x + 4
+      // Only TRACK_PAD follows the last frame: its label would be cut by the edge ("24" for
+      // 240), so it is pulled back in, as long as it stays clear of the previous label.
+      if (f >= op - 1e-6 && x <= width && labelX + labelWidth > width - 2) {
+        labelX = Math.max(labelEnd + 6, width - 2 - labelWidth)
+      }
+      ctx.fillText(label, labelX, height - 7)
+      labelEnd = labelX + labelWidth
     }
   }
 
