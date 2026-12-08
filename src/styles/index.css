@@ -357,14 +357,20 @@
   }
 }
 
+/*
+ * Dialogs are centered by the `translate` property (Tailwind's -translate-1/2), which applies
+ * on top of `transform`: animating only the nudge here keeps them centered throughout. A
+ * keyframe repeating translate(-50%, -50%) doubles the offset while it runs, so the dialog
+ * opened up-left and jumped to the center when the animation ended.
+ */
 @keyframes le-dialog-in {
   from {
     opacity: 0;
-    transform: translate(-50%, -48%) scale(0.98);
+    transform: translateY(2%) scale(0.98);
   }
   to {
     opacity: 1;
-    transform: translate(-50%, -50%);
+    transform: none;
   }
 }
 
