@@ -21,6 +21,15 @@ const opts = (patch: Partial<EmbedOptions> = {}): EmbedOptions => ({
 })
 
 describe('embed snippets', () => {
+  it('reads a number (or junk) stored in nm as text', () => {
+    const react = opts({ flavor: 'react' })
+    const numeric = { w: 512, h: 256, nm: 42 as unknown as string }
+    expect(() => buildEmbedSnippet(numeric, react, 'a.json')).not.toThrow()
+    expect(buildEmbedSnippet(numeric, react, 'a.json').code).toContain('LottieAnimation')
+    const junk = { w: 512, h: 256, nm: { x: 1 } as unknown as string }
+    expect(() => buildEmbedSnippet(junk, react, 'a.json')).not.toThrow()
+  })
+
   it('loads lottie-web from the pinned CDN and references the file', () => {
     const { code, install } = buildEmbedSnippet(doc, opts(), 'bounce.json')
     expect(code).toContain(`<script src="${LOTTIE_WEB_CDN}"></script>`)

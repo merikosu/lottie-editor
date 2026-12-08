@@ -27,7 +27,7 @@ import {
 } from '@/export/render'
 import { detectVideoSupport, encodeVideo } from '@/export/video'
 import { hexToRgba } from '@/lib/color'
-import { fileStem } from '@/lottie/formats'
+import { animationName, fileStem } from '@/lottie/formats'
 import type { Animation } from '@/lottie/types'
 import type { DocumentMeta } from '@/store/document'
 import type { WorkArea } from '@/store/playback'
@@ -363,7 +363,7 @@ export async function runExport(
       if (isInline(prefs.embed)) {
         const snippet = embedSnippet(doc, prefs, fileName)
         return fileOutput(
-          standaloneHtml(doc.nm ?? fileStem(fileName), snippet.code),
+          standaloneHtml(animationName(doc.nm) || fileStem(fileName), snippet.code),
           'text/html',
           fileName,
         )

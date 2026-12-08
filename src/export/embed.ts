@@ -7,6 +7,7 @@
  * for plain HTML, can carry the JSON inline. Inline JSON is escaped so that text inside the
  * animation can never close the <script> element.
  */
+import { animationName } from '@/lottie/formats'
 import type { Animation } from '@/lottie/types'
 
 export type EmbedFlavor = 'html' | 'wc' | 'react'
@@ -130,7 +131,8 @@ export function buildEmbedSnippet(
   }
 
   if (opts.flavor === 'react') {
-    const name = componentName(doc.nm)
+    // Real files may store a number (or anything) in nm.
+    const name = componentName(animationName(doc.nm))
     // lottie-react 3 plays once and waits unless told otherwise: only "on" needs a prop.
     const props = ['src={animation}']
     if (opts.loop) props.push('loop')
