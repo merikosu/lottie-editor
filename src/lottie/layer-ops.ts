@@ -1768,17 +1768,8 @@ const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Num
 /** The whole frame at or just below `t` (43.0000017 → 43, 42.9999999 → 43, 12.5 → 12). */
 const wholeFrame = (t: number) => Math.floor(t + 1e-6)
 
-/**
- * An `ind` above every ind, parent and matte reference of a composition: unlike `nextLayerInd`
- * it never revives a dangling reference (a child of a deleted layer would adopt the new one).
- */
-function freshInd(layers: readonly Layer[]): number {
-  let max = 0
-  for (const l of layers) {
-    for (const v of [l?.ind, l?.parent, l?.tp]) if (isFiniteNumber(v) && v > max) max = v
-  }
-  return Math.floor(max) + 1
-}
+/** An `ind` above every ind, parent and matte reference of a composition. */
+const freshInd = nextLayerInd
 
 /** Index of the layer `layer.parent` refers to (lottie-web: the first layer with that ind), or -1. */
 function parentIndexIn(layers: readonly Layer[], byInd: ReadonlyMap<number, number>, i: number) {

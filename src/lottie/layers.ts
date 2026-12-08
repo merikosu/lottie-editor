@@ -75,11 +75,18 @@ export function parentChain(layers: readonly Layer[], layer: Layer): Layer[] {
   return chain
 }
 
-/** Next free `ind` in a composition. */
+/**
+ * Next free `ind` in a composition: above every ind and every parent and matte reference, so a
+ * new layer never revives a dangling reference (the child of a deleted layer would follow it).
+ */
 export function nextLayerInd(layers: readonly Layer[]): number {
   let max = 0
-  for (const l of layers) if (typeof l.ind === 'number' && l.ind > max) max = l.ind
-  return max + 1
+  for (const l of layers) {
+    for (const v of [l?.ind, l?.parent, l?.tp]) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > max) max = v
+    }
+  }
+  return Math.floor(max) + 1
 }
 
 /** True if the layer is within its in/out range at `frame` (composition time). */
