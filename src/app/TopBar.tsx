@@ -31,8 +31,7 @@ import { setCommandPaletteOpen } from '@/store/ui'
 import { SaveStatus } from '@/features/io'
 import { ErrorBoundary } from './ErrorBoundary'
 import { renamedFileName, stemLength } from './file-name'
-import { Logo } from './Logo'
-import { navigate, useRoute } from './router'
+import { useRoute } from './router'
 import { ServiceSwitcher } from './ServiceSwitcher'
 import { MENUS, type MenuEntry } from './menus'
 
@@ -319,18 +318,8 @@ export function TopBar() {
 
   return (
     <header className="relative z-10 flex h-10 shrink-0 items-center gap-1 border-b border-line bg-surface-1 px-2">
-      <Tooltip content={t.app.services.home}>
-        <button
-          type="button"
-          aria-label={t.app.services.home}
-          onClick={() => navigate('home')}
-          className="flex size-7 shrink-0 items-center justify-center rounded-md hover:bg-hover"
-        >
-          <Logo size={20} />
-        </button>
-      </Tooltip>
-      <div className="mr-1.5 ml-1 shrink-0">
-        <ServiceSwitcher compact={route === 'edit'} />
+      <div className="mr-1.5 shrink-0">
+        <ServiceSwitcher />
       </div>
       {route === 'edit' && (
         <>

@@ -279,6 +279,18 @@ export async function downloadJson(download: Download): Promise<unknown> {
 /*                                   Editor                                   */
 /* -------------------------------------------------------------------------- */
 
+/** The pages of the menu under the app mark, by their (English) names. */
+export type ServiceName = 'Home' | 'Editor' | 'Customize' | 'Optimizer'
+
+/** Goes home or to another service through the menu under the app mark, as a user would. */
+export async function openService(page: Page, name: ServiceName): Promise<void> {
+  await page.getByTestId('service-switcher').click()
+  // The item's name goes on with its description and shortcut.
+  await page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click()
+}
+
+/* -------------------------------------------------------------------------- */
+
 /**
  * Locators of the editor page (`#/edit`). Panels are found by test id, so they work in any UI
  * language; the controls named by their (English) label are for tests in English.

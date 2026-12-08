@@ -11,6 +11,7 @@ import {
   dropFiles,
   expect,
   fixture,
+  openService,
   saveDownload,
   test,
 } from './support/app.ts'
@@ -96,7 +97,7 @@ test('replace the logo with an SVG and export JSON with the new shapes', async (
   )
 
   // Re-open the exported file in the editor: it loads and draws the new logo.
-  await page.getByRole('banner').getByRole('button', { name: 'Home' }).click()
+  await openService(page, 'Home')
   await chooseFiles(page, page.getByTestId('home-open-edit'), [await saveDownload(download)])
   await expect(page).toHaveURL(/#\/edit$/)
   await editor.waitUntilDrawn()

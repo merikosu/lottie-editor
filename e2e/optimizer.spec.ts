@@ -12,6 +12,7 @@ import {
   dropFiles,
   expect,
   fixture,
+  openService,
   samplePath,
   saveDownload,
   test,
@@ -63,7 +64,7 @@ test('optimize a sample: smaller, identical, and the download opens in the edito
   expectSameAnimation(optimized, await readLottie(samplePath('bounce')))
 
   // Re-open the optimized file in the editor.
-  await page.getByRole('banner').getByRole('button', { name: 'Home' }).click()
+  await openService(page, 'Home')
   await chooseFiles(page, page.getByTestId('home-open-edit'), [await saveDownload(download)])
   await expect(page).toHaveURL(/#\/edit$/)
   await editor.waitUntilDrawn()

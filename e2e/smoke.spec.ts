@@ -1,9 +1,9 @@
 /**
  * Smoke: the home page and every service load from a cold start, by URL and through the
- * service switcher, without console errors (the console guard in support/app.ts fails a test
+ * service menu, without console errors (the console guard in support/app.ts fails a test
  * on any error or uncaught exception).
  */
-import { Editor, expect, test } from './support/app.ts'
+import { Editor, expect, openService, test } from './support/app.ts'
 
 test('home renders the three services and the samples', async ({ page }) => {
   await page.goto('./')
@@ -53,20 +53,20 @@ test('the service switcher moves one document between the services', async ({ pa
   await expect(editor.timeline).toBeVisible()
   await expect(page.getByRole('contentinfo')).toContainText('512 × 512')
 
-  // Icon-only in the editor's top bar, but still named for assistive technology.
-  const switcher = page.getByRole('navigation', { name: 'Services' })
-  const edit = switcher.getByRole('button', { name: 'Editor' })
-  const customize = switcher.getByRole('button', { name: 'Customize' })
-  const optimize = switcher.getByRole('button', { name: 'Optimizer' })
-  await expect(edit).toHaveAttribute('aria-current', 'page')
+  // The app mark names the current service; its menu marks it and moves to the others.
+  const switcher = page.getByTestId('service-switcher')
+  await expect(switcher).toHaveAccessibleName('Services: Editor')
+  await switcher.click()
+  await expect(page.getByRole('menuitemradio', { name: /^Editor/ })).toBeChecked()
+  await page.keyboard.press('Escape')
 
-  await customize.click()
+  await openService(page, 'Customize')
   await expect(page).toHaveURL(/#\/customize$/)
-  await expect(customize).toHaveAttribute('aria-current', 'page')
+  await expect(switcher).toHaveAccessibleName('Services: Customize')
   await expect(page.getByTestId('customize-panel')).toContainText('bounce.json')
   await expect(page.getByTestId('customize-artboard').locator('svg')).toBeAttached()
 
-  await optimize.click()
+  await openService(page, 'Optimizer')
   await expect(page).toHaveURL(/#\/optimize$/)
   await expect(page.getByTestId('opt-start-document')).toHaveText(/bounce\.json/)
 
@@ -76,7 +76,7 @@ test('the service switcher moves one document between the services', async ({ pa
   await page.goBack()
   await expect(editor.layer('Ball')).toBeVisible()
 
-  await page.getByRole('banner').getByRole('button', { name: 'Home' }).click()
+  await openService(page, 'Home')
   await expect(page).toHaveURL(/#\/$/)
   await expect(page.getByTestId('home-current')).toContainText('bounce.json')
 })

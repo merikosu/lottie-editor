@@ -1,8 +1,17 @@
-import { Gauge, Paintbrush, PenTool } from 'lucide-react'
+import { Check, ChevronDown, Gauge, Home, Paintbrush, PenTool } from 'lucide-react'
+import { DropdownMenu as RadixDropdown } from 'radix-ui'
 import { primaryShortcut, useCommands } from '@/commands/registry'
-import { Tooltip } from '@/components/ui'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+  Kbd,
+  MenuSeparator,
+} from '@/components/ui'
+import { menuItemClass } from '@/components/ui/menu'
 import { useT } from '@/i18n'
 import { cn } from '@/lib/cn'
+import { Logo } from './Logo'
 import { navigate, useRoute, type Route } from './router'
 
 const SERVICES: { route: Exclude<Route, 'home'>; icon: typeof PenTool; command: string }[] = [
@@ -12,57 +21,98 @@ const SERVICES: { route: Exclude<Route, 'home'>; icon: typeof PenTool; command: 
 ]
 
 /**
- * Top bar tabs for the three services. `compact` (the editor, whose menus need the room)
- * shows labels only on wide windows; tooltips always name the service.
+ * The app mark with the current service: a menu to go home or to another service. Switching
+ * is rare (and has ⌥1–⌥3), so it takes one word of the top bar instead of three tabs.
  */
-export function ServiceSwitcher({ compact = false }: { compact?: boolean }) {
+export function ServiceSwitcher() {
   const t = useT()
   const route = useRoute()
   const commands = useCommands()
-  const labels = {
-    edit: t.app.services.edit,
-    customize: t.app.services.customize,
-    optimize: t.app.services.optimize,
-  }
-  const hints = {
-    edit: t.app.services.editHint,
-    customize: t.app.services.customizeHint,
-    optimize: t.app.services.optimizeHint,
-  }
+  const s = t.app.services
+  const labels = { home: s.home, edit: s.edit, customize: s.customize, optimize: s.optimize }
+  const hints = { edit: s.editHint, customize: s.customizeHint, optimize: s.optimizeHint }
+  const current = route === 'home' ? null : labels[route]
+
   return (
-    <nav
-      aria-label={t.app.services.label}
-      className="flex h-7 items-center gap-0.5 rounded-md bg-surface-2 p-0.5"
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          data-testid="service-switcher"
+          // Names the menu and still contains the visible service name.
+          aria-label={current ? `${s.label}: ${current}` : s.label}
+          className="flex h-7 shrink-0 items-center gap-1.5 rounded-md pr-1.5 pl-1 text-fg hover:bg-hover data-[state=open]:bg-hover"
+        >
+          <Logo size={20} />
+          {current && <span className="hidden text-sm font-medium sm:inline">{current}</span>}
+          <ChevronDown size={14} className="text-fg-subtle" aria-hidden />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent className="w-[300px]">
+        <RadixDropdown.RadioGroup value={route} onValueChange={(v) => navigate(v as Route)}>
+          <ServiceItem value="home" icon={Home} label={labels.home} />
+          <MenuSeparator />
+          {SERVICES.map(({ route: r, icon, command }) => (
+            <ServiceItem
+              key={r}
+              value={r}
+              icon={icon}
+              label={labels[r]}
+              hint={hints[r]}
+              shortcut={primaryShortcut(commands.get(command))}
+            />
+          ))}
+        </RadixDropdown.RadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function ServiceItem({
+  value,
+  icon: Icon,
+  label,
+  hint,
+  shortcut,
+}: {
+  value: Route
+  icon: typeof PenTool
+  label: string
+  hint?: string
+  shortcut?: string
+}) {
+  return (
+    <RadixDropdown.RadioItem
+      value={value}
+      className={cn(menuItemClass, hint && 'h-auto items-start py-1.5')}
     >
-      {SERVICES.map(({ route: r, icon: Icon, command }) => {
-        const active = route === r
-        return (
-          <Tooltip
-            key={r}
-            content={`${labels[r]} — ${hints[r]}`}
-            shortcut={primaryShortcut(commands.get(command))}
-          >
-            <button
-              type="button"
-              // The visible label is hidden on narrow windows: the name must not depend on it.
-              aria-label={labels[r]}
-              aria-current={active ? 'page' : undefined}
-              onClick={() => navigate(r)}
-              className={cn(
-                'inline-flex h-6 items-center gap-1.5 rounded-sm px-2 text-sm font-medium transition-colors',
-                active
-                  ? 'bg-surface-1 text-fg shadow-thumb dark:bg-surface-3'
-                  : 'text-fg-subtle hover:text-fg',
-              )}
-            >
-              <Icon size={14} />
-              <span className={compact ? 'hidden min-[1480px]:inline' : 'hidden md:inline'}>
-                {labels[r]}
-              </span>
-            </button>
-          </Tooltip>
-        )
-      })}
-    </nav>
+      <Icon
+        size={14}
+        className={cn(
+          'shrink-0 text-fg-muted group-data-[highlighted]:text-accent-fg',
+          hint && 'mt-0.5',
+        )}
+        aria-hidden
+      />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span>{label}</span>
+        {hint && (
+          <span className="text-xs text-fg-muted group-data-[highlighted]:text-accent-fg/80">
+            {hint}
+          </span>
+        )}
+      </span>
+      {shortcut && (
+        <Kbd
+          shortcut={shortcut}
+          className={cn('pl-2 group-data-[highlighted]:text-accent-fg/80', hint && 'mt-px')}
+        />
+      )}
+      <span className={cn('flex w-4 shrink-0 justify-center', hint && 'mt-0.5')}>
+        <RadixDropdown.ItemIndicator>
+          <Check size={13} aria-hidden />
+        </RadixDropdown.ItemIndicator>
+      </span>
+    </RadixDropdown.RadioItem>
   )
 }

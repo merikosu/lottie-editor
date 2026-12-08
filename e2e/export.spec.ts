@@ -10,6 +10,7 @@ import {
   downloadBytes,
   downloadOf,
   expect,
+  openService,
   samplePath,
   saveDownload,
   test,
@@ -53,7 +54,7 @@ async function exportAs(page: Page, format: string): Promise<Download | null> {
 
 /** Opens a saved file from the home page, as a user would, and waits for the editor. */
 async function reopen(page: Page, editor: Editor, file: string): Promise<void> {
-  await page.getByRole('banner').getByRole('button', { name: 'Home' }).click()
+  await openService(page, 'Home')
   await chooseFiles(page, page.getByTestId('home-open-edit'), [file])
   await expect(page).toHaveURL(/#\/edit$/)
   await editor.waitUntilDrawn()
