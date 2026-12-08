@@ -1,9 +1,19 @@
+/** A unit typed after the value, as fields show it ("50%", "45°", "10px"): not part of the math. */
+const TRAILING_UNIT = /(?:%|°|px)$/i
+
 /**
  * Evaluates simple arithmetic typed into number fields: "100+20", "50 * 2", "(1+2)/3", "-5".
- * Only numbers, + - * / % and parentheses are accepted. Returns null for invalid input.
+ * Only numbers, + - * / % and parentheses are accepted, plus the field's unit at the end
+ * ("50%", "45°", "10px") and the typographic minus, × and ÷. Returns null for invalid input.
  */
 export function evaluateExpression(input: string): number | null {
-  const src = input.replace(/,/g, '.').replace(/\s+/g, '')
+  const src = input
+    .replace(/,/g, '.')
+    .replace(/\s+/g, '')
+    .replace(/\u2212/g, '-')
+    .replace(/×/g, '*')
+    .replace(/÷/g, '/')
+    .replace(TRAILING_UNIT, '')
   if (!src) return null
   if (!/^[\d.+\-*/%()eE]+$/.test(src)) return null
   let pos = 0

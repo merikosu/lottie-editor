@@ -1,4 +1,6 @@
 import {
+  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentType,
@@ -115,6 +117,17 @@ export function NumberField({
     baseText.current = format(v, precision)
     return v
   }
+
+  // The field can go away while text is still being typed: pressing another layer in the tree
+  // changes what the inspector shows before focus moves, and a removed input gets no blur.
+  // Commit that text on unmount, through this render's onChange: to the node it was typed for.
+  const commitOnUnmount = useRef<() => void>(() => {})
+  useLayoutEffect(() => {
+    commitOnUnmount.current = () => {
+      if (draft !== null) commitText()
+    }
+  })
+  useEffect(() => () => commitOnUnmount.current(), [])
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
