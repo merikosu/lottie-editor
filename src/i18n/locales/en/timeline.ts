@@ -266,7 +266,8 @@ const timeline = {
     noAnimationHint:
       'The selection has no keyframes. Click ◆ next to a property in the timeline or the inspector to animate it',
     unsupported: 'Paths, text and gradient colors have no curves',
-    unsupportedHint: 'Retime their keyframes in the keyframe view',
+    unsupportedHint:
+      'Their keys are on the tracks above: drag them to retime, double-click to go to one',
     /** Speed unit: value unit per second ("°/s", "/s"). */
     perSecond: (unit: string) => `${unit}/s`,
     atFrame: (frame: string) => `frame ${frame}`,

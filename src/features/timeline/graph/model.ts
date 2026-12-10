@@ -7,6 +7,9 @@
  * a 1-D property's velocity; the speed along the motion of a spatial or linked multi-dimension
  * property (|dv⃗/dt|, the arc length for motion paths); one velocity curve per dimension when the
  * dimensions ease independently (per-dimension `o`/`i` arrays that differ).
+ *
+ * Properties without curves (paths, text, gradient colors) get a key track instead: their keys
+ * alone, in a band above the curves, so they can be seen, selected and retimed here too.
  */
 import { shapeDisplayName } from '@/components/lottie/labels'
 import type { Dict } from '@/i18n'
@@ -76,6 +79,21 @@ export interface GraphProp {
   linked: boolean
 }
 
+/** A property without curves: its keys on a track of their own (see the file header). */
+export interface GraphTrack {
+  kind: 'keys'
+  path: NodePath
+  key: string
+  label: string
+  context: string
+  owner: string
+  kfs: Keyframe<unknown>[]
+  /** Local → root time of the property's composition (null: cannot be placed). */
+  map: TimeMap | null
+  /** Keys can be dragged here (placed in root time, not locked). */
+  editable: boolean
+}
+
 export interface GraphCurve {
   id: string
   prop: GraphProp
@@ -105,7 +123,7 @@ export interface GraphModel {
   min: number
   max: number
   /** Properties that were asked for but have no curves (paths, text, gradient colors). */
-  unsupported: number
+  tracks: GraphTrack[]
   fps: number
 }
 
@@ -132,6 +150,8 @@ const COLOR_LABELS = ['R', 'G', 'B', 'A']
 
 /** Most properties the graph shows at once (keeps drawing cheap on huge selections). */
 export const MAX_GRAPH_PROPS = 32
+/** Most key tracks shown above the curves (each takes a band of the plot's height). */
+export const MAX_GRAPH_TRACKS = 6
 
 function asNumbers(v: unknown): number[] {
   if (typeof v === 'number') return [v]
@@ -282,23 +302,34 @@ interface PropCacheEntry {
  */
 const propCache = new WeakMap<object, PropCacheEntry>()
 
-/** Builds one graph property, or null when the path has no curves to draw. */
+/** Builds one graph property (a key track when it has no curves), or null when not animated. */
 function graphProp(
   doc: Animation,
   path: NodePath,
   t: Dict,
   opts: GraphModelOptions,
-): GraphProp | 'unsupported' | null {
+): GraphProp | GraphTrack | null {
   const found = findPropNode(doc, path, t)
   if (!found) return null
   const { node, name, context } = found
   if (!isTimelineAnimated(node.prop)) return null
-  const kind = node.meta.value
-  if (kind !== 'number' && kind !== 'color') return 'unsupported'
   const map = opts.mapFor(path)
   const editable = !!map?.linear && !(opts.isLocked?.(path) ?? false)
-  const layer = getAt<Layer>(doc, layerPathOf(path) ?? [])!
   const key = pathKey(path)
+  const track = (): GraphTrack => ({
+    kind: 'keys',
+    path,
+    key,
+    label: node.label,
+    context,
+    owner: name,
+    kfs: getKeyframes(node.prop) ?? [],
+    map,
+    editable,
+  })
+  const kind = node.meta.value
+  if (kind !== 'number' && kind !== 'color') return track()
+  const layer = getAt<Layer>(doc, layerPathOf(path) ?? [])!
   const cached = propCache.get(node.prop)
   if (
     cached &&
@@ -319,7 +350,7 @@ function graphProp(
     4,
     keyValues.reduce((n, v) => Math.max(n, v.length), 1),
   )
-  if (keyValues.every((v) => v.length === 0)) return 'unsupported'
+  if (keyValues.every((v) => v.length === 0)) return track()
   const segments = segmentsOf(kfs, dims)
   const result: GraphProp = {
     path,
@@ -359,7 +390,7 @@ function graphProp(
  * Where a property sits, for the legend and readouts: the layer (when several layers are shown)
  * and the shape item, effect or mask holding it.
  */
-export function propPrefix(p: GraphProp, withLayer: boolean): string {
+export function propPrefix(p: Pick<GraphProp, 'owner' | 'context'>, withLayer: boolean): string {
   return [withLayer ? p.owner : '', p.context].filter(Boolean).join(' › ')
 }
 
@@ -542,11 +573,12 @@ export function buildGraphModel(
       a.order[0] === b.order[0] ? a.order[1] - b.order[1] : a.order[0] < b.order[0] ? -1 : 1,
     )
   const props: GraphProp[] = []
-  let unsupported = 0
+  const tracks: GraphTrack[] = []
   for (const { path } of ordered) {
     const p = graphProp(doc, path, t, opts)
-    if (p === 'unsupported') unsupported++
-    else if (p && props.length < MAX_GRAPH_PROPS) props.push(p)
+    if (p?.kind === 'keys') {
+      if (tracks.length < MAX_GRAPH_TRACKS) tracks.push(p)
+    } else if (p && props.length < MAX_GRAPH_PROPS) props.push(p)
   }
 
   const curves: GraphCurve[] = []
@@ -603,7 +635,7 @@ export function buildGraphModel(
     curves,
     min,
     max,
-    unsupported,
+    tracks,
     fps: doc.fr,
   }
 }

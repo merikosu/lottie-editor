@@ -52,6 +52,7 @@ import {
   type GraphCurve,
   type GraphModel,
   type GraphProp,
+  type GraphTrack,
 } from './model'
 import {
   channelChange,
@@ -71,6 +72,16 @@ import { asGraphSelection, pinGraph, setGraphDims, setHoverCurve, useGraphState 
 
 /** Plot insets: room above the curves and above the timeline's horizontal scrollbar. */
 const PLOT_TOP = 16
+/** Key tracks (properties without curves) sit in bands of this height above the curves. */
+const TRACK_H = 24
+const TRACKS_TOP = 2
+/** The line of keys in a track's band; the name sits above it, clear of the keys. */
+const TRACK_LINE = 17
+
+/** Height the key tracks take at the top of the plot. */
+export function tracksHeight(count: number): number {
+  return count > 0 ? TRACKS_TOP + count * TRACK_H : 0
+}
 const PLOT_BOTTOM = 20
 const KEY_SIZE = 7
 const HANDLE_RADIUS = 3.5
@@ -94,6 +105,8 @@ interface Palette {
 
 export type GraphHit =
   | { kind: 'handle'; curve: GraphCurve; handle: HandleGeometry }
+  /** A key of a property without curves (its track above the curves). */
+  | { kind: 'track'; track: GraphTrack; index: number; x: number; y: number }
   | { kind: 'key'; curve: GraphCurve; index: number; x: number; y: number }
   /**
    * `seg`: the segment under the pointer (-1 before the first key, last key index after);
@@ -143,8 +156,16 @@ function editedValue(edit: ValueEdit, i: number, dn: number): number {
   return edit.unit ? Math.min(1, Math.max(0, v)) : v
 }
 
+/** The curve of a hit (track keys have none). */
+const curveOf = (hit: GraphHit | null): GraphCurve | null =>
+  hit && hit.kind !== 'track' ? hit.curve : null
+
 function sameHit(a: GraphHit | null, b: GraphHit | null): boolean {
   if (!a || !b) return a === b
+  if (a.kind === 'track' || b.kind === 'track')
+    return (
+      a.kind === 'track' && b.kind === 'track' && a.track.key === b.track.key && a.index === b.index
+    )
   if (a.kind !== b.kind || a.curve.id !== b.curve.id) return false
   if (a.kind === 'handle' && b.kind === 'handle')
     return a.handle.key === b.handle.key && a.handle.side === b.handle.side
@@ -166,6 +187,8 @@ export class GraphController {
   private hover: GraphHit | null = null
   private geometry: CurveGeometry[] = []
   private handles: { curve: GraphCurve; handle: HandleGeometry }[] = []
+  /** Drawn keys of the key tracks (hit testing, marquee). */
+  private trackKeys: { track: GraphTrack; index: number; x: number; y: number }[] = []
   private disposers: (() => void)[] = []
   private metricsSeen: TimelineController['metrics'] | null = null
 
@@ -256,8 +279,13 @@ export class GraphController {
   /*                               Axes and view                              */
   /* ------------------------------------------------------------------------ */
 
+  /** Top of the curves: below the key tracks. */
+  private plotTop(): number {
+    return PLOT_TOP + tracksHeight(this.model?.tracks.length ?? 0)
+  }
+
   private plotHeight(): number {
-    return Math.max(1, this.height - PLOT_TOP - PLOT_BOTTOM)
+    return Math.max(1, this.height - this.plotTop() - PLOT_BOTTOM)
   }
 
   /** Range of the curves (axis units), padded for flat curves. */
@@ -279,7 +307,7 @@ export class GraphController {
     const { ip, ppf } = this.timeline.metrics
     const sx = this.timeline.scrollX
     const [min, max] = this.range()
-    const top = PLOT_TOP
+    const top = this.plotTop()
     const h = this.plotHeight()
     const span = max - min || 1
     return {
@@ -309,7 +337,7 @@ export class GraphController {
 
   /** The curve drawn on top: hovered in the legend or on the canvas. */
   private hotCurve(): string | null {
-    return useGraphState.getState().hoverCurve ?? this.hover?.curve.id ?? null
+    return useGraphState.getState().hoverCurve ?? curveOf(this.hover)?.id ?? null
   }
 
   /**
@@ -318,7 +346,7 @@ export class GraphController {
    */
   private focusCurve(): string | null {
     const legend = useGraphState.getState().hoverCurve
-    return legend !== null && legend !== (this.hover?.curve.id ?? null) ? legend : null
+    return legend !== null && legend !== (curveOf(this.hover)?.id ?? null) ? legend : null
   }
 
   /** Keys of a curve whose points are selected (per-dimension selection in the value graph). */
@@ -352,11 +380,12 @@ export class GraphController {
     ctx.clearRect(0, 0, width, height)
     this.geometry = []
     this.handles = []
+    this.trackKeys = []
     const model = this.model
-    if (!model || model.curves.length === 0) return
+    if (!model || (model.curves.length === 0 && model.tracks.length === 0)) return
 
     const vp = this.viewport()
-    const labels = this.drawGrid(ctx, vp, palette)
+    const labels = this.drawGrid(ctx, vp, palette, model.curves.length > 0)
 
     const columns = new ColumnCache(vp)
     const geometry = model.curves.map((c) => curveGeometry(c, model.mode, vp, model.fps, columns))
@@ -380,6 +409,75 @@ export class GraphController {
     this.drawHandles(ctx, palette)
     for (const geo of geometry) this.drawKeys(ctx, geo, palette, selection, focus)
     this.drawLabels(ctx, labels, palette)
+    this.drawTracks(ctx, vp, palette, selection)
+  }
+
+  /**
+   * Key tracks: the keys of properties without curves (paths, text, gradient colors) as
+   * diamonds on a line each, named at the left edge, in a band above the curves.
+   */
+  private drawTracks(
+    ctx: CanvasRenderingContext2D,
+    vp: GraphViewport,
+    palette: Palette,
+    selection: SelectionIndex,
+  ): void {
+    const model = this.model
+    if (!model || model.tracks.length === 0) return
+    const width = this.width
+    const layers = new Set([...model.props, ...model.tracks].map((p) => p.owner)).size > 1
+    const half = KEY_SIZE / 2 + 0.5
+    const hover = this.hover?.kind === 'track' ? this.hover : null
+    model.tracks.forEach((track, i) => {
+      const y = TRACKS_TOP + i * TRACK_H + TRACK_LINE + 0.5
+      ctx.fillStyle = palette.grid
+      ctx.fillRect(0, Math.floor(y), width, 1)
+      const map = track.map
+      const selected = selection.keys.get(track.key)
+      if (map) {
+        track.kfs.forEach((kf, index) => {
+          const x = Math.round(vp.x(map.toRoot(kf.t))) + 0.5
+          if (x < -KEY_SIZE || x > width + KEY_SIZE) return
+          this.trackKeys.push({ track, index, x, y })
+          const isSelected = !!selected?.has(index)
+          const isHover = hover?.track.key === track.key && hover.index === index
+          ctx.beginPath()
+          ctx.moveTo(x, y - half)
+          ctx.lineTo(x + half, y)
+          ctx.lineTo(x, y + half)
+          ctx.lineTo(x - half, y)
+          ctx.closePath()
+          ctx.fillStyle = isSelected
+            ? palette.accent
+            : isHover && track.editable
+              ? palette.label
+              : palette.surface
+          ctx.fill()
+          ctx.lineWidth = 1
+          ctx.strokeStyle = isSelected
+            ? palette.accentFg
+            : track.editable
+              ? palette.label
+              : palette.muted
+          ctx.stroke()
+        })
+      }
+      // The name over everything at the left edge, like the value labels.
+      const prefix = propPrefix(track, layers)
+      const name = prefix ? `${prefix} › ${track.label}` : track.label
+      ctx.font = palette.font
+      ctx.textBaseline = 'middle'
+      ctx.lineJoin = 'round'
+      ctx.lineWidth = 3
+      ctx.strokeStyle = palette.surface
+      ctx.fillStyle = palette.label
+      ctx.strokeText(name, 5, y - 11)
+      ctx.fillText(name, 5, y - 11)
+    })
+    if (model.curves.length > 0) {
+      ctx.fillStyle = palette.zero
+      ctx.fillRect(0, tracksHeight(model.tracks.length) + 2, width, 1)
+    }
   }
 
   /** Grid lines; returns the value labels (drawn last, over the curves). */
@@ -387,6 +485,7 @@ export class GraphController {
     ctx: CanvasRenderingContext2D,
     vp: GraphViewport,
     palette: Palette,
+    withValues = true,
   ): [number, string][] {
     const { ip, op, ppf, fps, units } = this.timeline.metrics
     const width = this.width
@@ -399,6 +498,7 @@ export class GraphController {
       ctx.fillRect(Math.round(vp.x(f)), 0, 1, this.height)
     }
     // Value: nice steps, zero a little stronger.
+    if (!withValues) return []
     const [min, max] = this.range()
     const { step, values } = valueTicks(min, max, this.plotHeight())
     const normalized = !!this.model?.normalize
@@ -566,6 +666,14 @@ export class GraphController {
     }
     if (best) return best
     bestDist = HIT_KEY
+    for (const k of this.trackKeys) {
+      const d = Math.hypot(x - k.x, y - k.y)
+      if (d <= bestDist) {
+        best = { kind: 'track', track: k.track, index: k.index, x: k.x, y: k.y }
+        bestDist = d
+      }
+    }
+    if (best) return best
     const hot = this.hotCurve()
     // The hot curve wins ties: it is drawn on top.
     const ordered = [...this.geometry].sort(
@@ -624,7 +732,7 @@ export class GraphController {
     this.showReadout(hit, x, y)
     if (sameHit(hit, this.hover)) return
     this.hover = hit
-    setHoverCurve(hit?.curve.id ?? null)
+    setHoverCurve(curveOf(hit)?.id ?? null)
     this.invalidate()
   }
 
@@ -664,6 +772,10 @@ export class GraphController {
       return
     }
     const t = getT().timeline.graph
+    if (hit.kind === 'track') {
+      this.showTrackReadout(hit, x, y)
+      return
+    }
     const curve = hit.curve
     const p = curve.prop
     const dim = curve.dim ?? 0
@@ -707,6 +819,27 @@ export class GraphController {
     r.label.style.display = hit.kind === 'handle' ? 'none' : ''
     r.value.textContent = value
     r.meta.textContent = meta
+    this.placeReadout(r, x, y)
+  }
+
+  /** Readout of a track key: the property and the key's frame. */
+  private showTrackReadout(hit: Extract<GraphHit, { kind: 'track' }>, x: number, y: number) {
+    const r = this.readout
+    if (!r) return
+    const { track } = hit
+    const kf = track.kfs[hit.index]
+    const root = track.map ? track.map.toRoot(kf.t) : kf.t
+    const layers = new Set(this.model?.props.map((q) => q.owner)).size > 1
+    const prefix = propPrefix(track, layers)
+    r.swatch.style.background = ''
+    r.label.textContent = prefix ? `${prefix} › ${track.label}` : track.label
+    r.label.style.display = ''
+    r.value.textContent = ''
+    r.meta.textContent = getT().timeline.graph.atFrame(formatFrame(root))
+    this.placeReadout(r, x, y)
+  }
+
+  private placeReadout(r: ReadoutParts, x: number, y: number): void {
     r.root.style.display = 'flex'
     // Next to the pointer; flipped to the left near the right edge.
     const box = r.root.getBoundingClientRect()
@@ -729,16 +862,16 @@ export class GraphController {
   private pin(): void {
     const doc = getDoc()
     if (doc && this.model)
-      pinGraph(
-        doc,
-        this.model.props.map((p) => p.path),
-      )
+      pinGraph(doc, [
+        ...this.model.props.map((p) => p.path),
+        ...this.model.tracks.map((p) => p.path),
+      ])
   }
 
   /** Selects key points: keyframes, plus the dimension they were picked on (value graph). */
   private selectPoints(
     refs: readonly KeyRef[],
-    p: GraphProp,
+    p: Pick<GraphProp, 'key' | 'path'>,
     dim: number | null,
     mode: 'replace' | 'add' | 'remove',
   ): void {
@@ -785,13 +918,17 @@ export class GraphController {
       this.dragHandle(e, hit)
       return
     }
+    if (hit.kind === 'track') {
+      this.dragTrackKey(e, hit, x)
+      return
+    }
     this.dragKeys(e, hit, x, y)
   }
 
   /** Keys and segments: click selects (Shift/⌘ toggles), drag moves in time and value. */
   private dragKeys(
     e: ReactPointerEvent,
-    hit: Exclude<GraphHit, { kind: 'handle' }>,
+    hit: Exclude<GraphHit, { kind: 'handle' | 'track' }>,
     x0: number,
     y0: number,
   ): void {
@@ -936,6 +1073,104 @@ export class GraphController {
         }
         setTimelineView({
           feedback: { x: ev.clientX, y: ev.clientY, text: lines.join('\n') },
+          snapFrame: snapped,
+        })
+      },
+      autoScroll: (ev) => this.timeline.autoScrollX(ev),
+      onEnd: ({ moved, cancelled }) => {
+        this.frozen = null
+        setTimelineView({ feedback: null, snapFrame: null })
+        if (cancelled && moved && changed) this.timeline.undoGesture(coalesceKey)
+        if (!moved && clickReplaces) select('replace')
+        this.invalidate()
+      },
+    })
+  }
+
+  /** Track keys: click selects (Shift/⌘ toggles), drag moves the selected keys in time. */
+  private dragTrackKey(
+    e: ReactPointerEvent,
+    hit: Extract<GraphHit, { kind: 'track' }>,
+    x0: number,
+  ): void {
+    const model = this.model
+    const doc = getDoc()
+    if (!model || !doc) return
+    const { track } = hit
+    const ref: KeyRef = { path: track.path, index: hit.index }
+    const selected = isRefSelected(indexSelection(useDocument.getState().selection), ref)
+    const select = (mode: 'replace' | 'add' | 'remove') =>
+      this.selectPoints([ref], track, null, mode)
+    let clickReplaces = false
+    if (e.shiftKey || hasModKey(e)) {
+      select(selected ? 'remove' : 'add')
+      if (selected) return
+    } else if (!selected) select('replace')
+    else clickReplaces = true
+    const map = track.map
+    if (!track.editable || !map) return
+
+    const scaleOf = (path: NodePath): number | null => {
+      const key = pathKey(path)
+      const own = [...model.props, ...model.tracks].find((q) => q.key === key)
+      const m = own ? own.map : mapForPath(doc, path)
+      if (!m?.linear) return null
+      return m.scale !== 0 && Number.isFinite(m.scale) ? m.scale : null
+    }
+    const moving = useDocument
+      .getState()
+      .selection.keyframes.filter((r) => scaleOf(r.path) !== null && !isLocked(r.path))
+    if (moving.length === 0) {
+      if (clickReplaces) select('replace')
+      return
+    }
+    const snaps = snapshotProps(doc, moving)
+    const dragged = new Set(moving.map(refKey))
+    const targets = this.timeline.snapTargets({ skipKeys: (r) => dragged.has(refKey(r)) })
+    const anchorRoot = map.toRoot(track.kfs[hit.index].t)
+    const startFrame = this.viewport().frame(x0)
+    const coalesceKey = uid('graph-keys')
+    const tl = getT().timeline
+    this.frozen = this.range()
+    let lastDelta = 0
+    let changed = false
+
+    startDrag(e, {
+      onMove: (ev) => {
+        const raw = this.viewport().frame(this.localPoint(ev).x) - startFrame
+        let delta = Math.round(raw)
+        let snapped: number | null = null
+        if (wantsSnap(ev)) {
+          const s = snapDelta([anchorRoot], raw, targets, this.timeline.snapThreshold())
+          if (s.target !== null) {
+            delta = round3(s.delta)
+            snapped = s.target
+          }
+        }
+        if (delta !== lastDelta) {
+          lastDelta = delta
+          let next: KeyRef[] = moving
+          changed =
+            updateDoc(
+              tl.history.moveKeys,
+              (draft) => {
+                restoreProps(draft, snaps)
+                if (delta !== 0)
+                  next = moveKeys(draft, moving, (path) => round3(delta / (scaleOf(path) ?? 1)))
+              },
+              {
+                coalesceKey,
+                final: false,
+                selection: () => ({ ...useDocument.getState().selection, keyframes: next }),
+              },
+            ) || changed
+        }
+        setTimelineView({
+          feedback: {
+            x: ev.clientX,
+            y: ev.clientY,
+            text: tl.drag.frame(formatFrame(anchorRoot + delta), formatFrame(delta)),
+          },
           snapFrame: snapped,
         })
       },
@@ -1096,6 +1331,15 @@ export class GraphController {
         const found: KeyRef[] = []
         const dims: Record<string, number[]> = { ...baseDims }
         const seen = new Set<string>()
+        for (const k of this.trackKeys) {
+          if (!inside(k.x, k.y)) continue
+          const ref = { path: k.track.path, index: k.index }
+          const rk = refKey(ref)
+          if (!baseKeys.has(rk) && !seen.has(rk)) {
+            seen.add(rk)
+            found.push(ref)
+          }
+        }
         for (const geo of this.geometry) {
           const p = geo.curve.prop
           for (const k of geo.keys) {
@@ -1186,6 +1430,14 @@ export class GraphController {
     // The first click selected the segment, whose handles may now lie under the pointer.
     const hit = this.hitTest(x, y, false)
     if (!hit || hit.kind === 'handle') return
+    if (hit.kind === 'track') {
+      // Like a key on a curve: the playhead goes to it.
+      const map = hit.track.map
+      if (!map) return
+      const root = map.toRoot(hit.track.kfs[hit.index].t)
+      setFrame(root, { allowSubframe: !Number.isInteger(root) })
+      return
+    }
     const p = hit.curve.prop
     const map = p.map
     if (!map) return
@@ -1229,6 +1481,13 @@ export class GraphController {
     const { x, y } = this.localPoint({ clientX, clientY })
     const hit = this.hitTest(x, y)
     if (!hit || hit.kind === 'handle' || (hit.kind === 'curve' && hit.outside)) return null
+    if (hit.kind === 'track') {
+      const { track } = hit
+      const ref = { path: track.path, index: hit.index }
+      if (!isRefSelected(indexSelection(useDocument.getState().selection), ref))
+        this.selectPoints([ref], track, null, 'replace')
+      return { path: track.path, clicked: track.map?.toRoot(track.kfs[hit.index].t) ?? null }
+    }
     const p = hit.curve.prop
     const last = p.kfs.length - 1
     const refs: KeyRef[] =
@@ -1257,7 +1516,14 @@ export class GraphController {
     const rect = this.canvas?.getBoundingClientRect()
     const ox = rect?.left ?? 0
     const oy = rect?.top ?? 0
-    return this.geometry.map((geo) => ({
+    const tracks = (this.model?.tracks ?? []).map((track) => ({
+      curve: `${track.key}|keys`,
+      keys: this.trackKeys
+        .filter((k) => k.track === track)
+        .map((k) => ({ index: k.index, x: ox + k.x, y: oy + k.y })),
+      handles: [],
+    }))
+    const curves = this.geometry.map((geo) => ({
       curve: geo.curve.id,
       keys: geo.keys.map((k) => ({ index: k.index, x: ox + k.x, y: oy + k.y })),
       handles: this.handles
@@ -1269,13 +1535,16 @@ export class GraphController {
           y: oy + handle.y,
         })),
     }))
+    return [...curves, ...tracks]
   }
 
-  /** Selects every key of the shown curves (⌘A while the graph is shown). */
+  /** Selects every key of the shown curves and key tracks (⌘A while the graph is shown). */
   selectAll(): boolean {
     const model = this.model
-    if (!model || model.props.length === 0) return false
-    const refs = model.props.flatMap((p) => p.kfs.map((_, index) => ({ path: p.path, index })))
+    if (!model || model.props.length + model.tracks.length === 0) return false
+    const refs = [...model.props, ...model.tracks].flatMap((p) =>
+      p.kfs.map((_, index) => ({ path: p.path, index })),
+    )
     this.pin()
     asGraphSelection(() => {
       selectKeys(refs, 'replace')

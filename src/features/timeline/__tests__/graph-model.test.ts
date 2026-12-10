@@ -149,11 +149,13 @@ describe('value graph curves', () => {
     expect(propPrefix(byLabel('Opacity'), false)).toBe('')
   })
 
-  it('counts properties without curves and ignores static ones', () => {
+  it('gives properties without curves a key track and ignores static ones', () => {
     const doc = graphDoc()
     const m = build(doc, [P.path, ['layers', 0, 'ks', 'a'], ['layers', 9, 'ks', 'o']])
     expect(m.curves).toEqual([])
-    expect(m.unsupported).toBe(1)
+    expect(m.tracks).toHaveLength(1)
+    expect(m.tracks[0]).toMatchObject({ kind: 'keys', path: P.path, label: 'Path' })
+    expect(m.tracks[0].kfs.length).toBeGreaterThan(1)
   })
 
   it('shows at most MAX_GRAPH_PROPS properties', () => {

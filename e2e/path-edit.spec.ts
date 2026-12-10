@@ -159,3 +159,41 @@ test('the timeline shows the edited paths before their first key; ◆ there keys
   await expect(highlight).toHaveCount(0)
   await expect(ball).toBeVisible()
 })
+
+test('the graph editor shows path keys on a track; a key dragged there is retimed', async ({
+  page,
+  editor,
+}) => {
+  await enterPathEdit(page, editor)
+  await page.getByTestId('path-key-button').click()
+  await editor.currentFrame.fill('20')
+  await editor.currentFrame.press('Enter')
+  await drag(page, await center(point(page, '0:0')), 0, 40)
+  await expect(editor.undoButton).toHaveAccessibleName('Undo Move path points')
+
+  // The keys at 0 and 20 in the keyframe view give the time scale.
+  const row = pathRow(editor, 'shapes/0/it/0')
+  const rowKey = await row.getAttribute('data-row')
+  const key = (i: number) =>
+    editor.timeline.locator(`[data-ctx="key"][data-row="${rowKey}"][data-index="${i}"]`)
+  const x0 = (await center(key(0))).x
+  const x20 = (await center(key(1))).x
+  const perFrame = (x20 - x0) / 20
+
+  // Selecting the Path row shows it in the graph: no curves, its keys on a track.
+  await row.click({ position: { x: 60, y: 10 } })
+  await page.getByTestId('timeline-graph-toggle').click()
+  const graph = page.getByTestId('timeline-graph')
+  await expect(graph).toContainText('Their keys are on the tracks above')
+  const canvas = await graph.locator('canvas').boundingBox()
+  if (!canvas) throw new Error('The graph is not on screen')
+  const onTrack = { x: x20, y: canvas.y + 19.5 }
+  // Click to select that key alone, then drag it 5 frames later.
+  await page.mouse.click(onTrack.x, onTrack.y)
+  await drag(page, onTrack, perFrame * 5, 0)
+  await expect(editor.undoButton).toHaveAccessibleName('Undo Move keyframes')
+
+  await page.getByTestId('timeline-graph-toggle').click()
+  await expect.poll(async () => (await center(key(1))).x - x20).toBeCloseTo(perFrame * 5, 0)
+  expect(Math.abs((await center(key(0))).x - x0)).toBeLessThan(1)
+})

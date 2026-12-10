@@ -14,7 +14,7 @@ import { mapForPath, toggleGraphFit, toggleGraphNormalize } from '../actions'
 import { useController, useMetrics } from '../context'
 import { HEADER_H } from '../geometry'
 import { setTimelinePrefs, useTimelinePrefs, useTimelineView, type GraphMode } from '../store'
-import { GraphController } from './controller'
+import { GraphController, tracksHeight } from './controller'
 import { buildGraphModel, propPrefix, type GraphModel } from './model'
 import { setGraphRuntime } from './runtime'
 import { graphPaths, setGraphLegend, setHoverCurve, useGraphState } from './state'
@@ -353,18 +353,26 @@ export const GraphView = memo(function GraphView() {
           <span data-part="meta" className="text-fg-subtle" />
         </div>
         {empty && (
-          <EmptyState
-            icon={ChartSpline}
-            title={model.unsupported > 0 ? g.unsupported : hasSelection ? g.noAnimation : g.empty}
-            description={
-              model.unsupported > 0
-                ? g.unsupportedHint
-                : hasSelection
-                  ? g.noAnimationHint
-                  : g.emptyHint
-            }
-            className="pointer-events-none absolute inset-0 min-h-0"
-          />
+          // Below the key tracks of properties without curves (paths…), which explains them.
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-0"
+            style={{ top: tracksHeight(model.tracks.length) }}
+          >
+            <EmptyState
+              icon={model.tracks.length > 0 ? undefined : ChartSpline}
+              title={
+                model.tracks.length > 0 ? g.unsupported : hasSelection ? g.noAnimation : g.empty
+              }
+              description={
+                model.tracks.length > 0
+                  ? g.unsupportedHint
+                  : hasSelection
+                    ? g.noAnimationHint
+                    : g.emptyHint
+              }
+              className="min-h-0 py-2"
+            />
+          </div>
         )}
       </div>
     </>
