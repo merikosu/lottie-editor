@@ -19,6 +19,7 @@ import { cn } from '@/lib/cn'
 import { hasModKey } from '@/lib/platform'
 import { findKeyframeAt, insertKeyframe } from '@/lottie/keyframes'
 import type { LayerKind } from '@/lottie/layers'
+import { renameNode } from '@/lottie/layer-ops'
 import { isParametricShape, parametricToPath } from '@/lottie/path-edit'
 import { getAt, pathEquals, pathKey, setAt, type NodePath } from '@/lottie/path'
 import { getKeyframes, type AnyProperty } from '@/lottie/property'
@@ -33,7 +34,7 @@ import { frameToX } from './geometry'
 import { EasingGlyph, KeyGlyph } from './glyphs'
 import { curveOf, keySides } from './interp'
 import { useGraphState } from './graph/state'
-import { groupKeys, summaryKeys, type FlatRow, type PropNode } from './model'
+import { groupKeys, renamableItem, summaryKeys, type FlatRow, type PropNode } from './model'
 import { indexSelection, isRefSelected, selectFromTimeline, selectKeys } from './selection'
 import { setExpanded, setTimelineView, useTimelinePrefs, useTimelineView } from './store'
 
@@ -640,10 +641,14 @@ function PropertyName({ row }: { row: FlatRow }) {
 }
 
 function GroupName({ row }: { row: FlatRow }) {
+  const t = useT()
   const ctl = useController()
+  const renaming = useTimelineView((s) => s.renaming === row.key)
   const node = row.node
   if (!node || node.kind !== 'group') return null
   const owner = node.owner
+  // Shape groups and items rename on double-click like layers; other groups open and close.
+  const item = renamableItem(node)
   return (
     <div
       data-ctx="group"
@@ -656,13 +661,28 @@ function GroupName({ row }: { row: FlatRow }) {
         ctl.notePreferred(row)
         selectPropertyRow(e, row)
       }}
-      onDoubleClick={() => toggleRow(row, false)}
+      onDoubleClick={() => (item ? setTimelineView({ renaming: row.key }) : toggleRow(row, false))}
       onPointerEnter={() => hoverOn(owner)}
       onPointerLeave={() => hoverOff(owner)}
     >
       <Chevron row={row} />
       {node.shape && <ShapeTypeIcon item={node.shape} size={12} />}
-      <TruncatedText text={node.label} className="flex-1 text-xs text-fg-muted" />
+      {renaming && item ? (
+        <RenameInput
+          initial={getAt<{ nm?: string }>(getDoc(), item)?.nm ?? node.label}
+          label={t.timeline.rows.renameShape}
+          onCommit={(value) => {
+            setTimelineView({ renaming: null })
+            const name = value?.trim()
+            if (!name) return
+            updateDoc(t.timeline.history.renameShape, (d) => {
+              renameNode(d, item, name)
+            })
+          }}
+        />
+      ) : (
+        <TruncatedText text={node.label} className="flex-1 text-xs text-fg-muted" />
+      )}
     </div>
   )
 }

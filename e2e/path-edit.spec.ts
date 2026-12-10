@@ -197,3 +197,18 @@ test('the graph editor shows path keys on a track; a key dragged there is retime
   await expect.poll(async () => (await center(key(1))).x - x20).toBeCloseTo(perFrame * 5, 0)
   expect(Math.abs((await center(key(0))).x - x0)).toBeLessThan(1)
 })
+
+test('shape groups are renamed from their timeline rows', async ({ page, editor }) => {
+  await enterPathEdit(page, editor)
+  const group = editor.timeline.locator('[data-ctx="group"][data-row$="#shapes/0"]')
+  await expect(group).toHaveText('Ball')
+  await group.dblclick({ position: { x: 80, y: 10 } })
+  const input = page.getByRole('textbox', { name: 'Shape name' })
+  await expect(input).toHaveValue('Ball')
+  await input.fill('Body')
+  await input.press('Enter')
+  await expect(group).toHaveText('Body')
+  await expect(editor.undoButton).toHaveAccessibleName('Undo Rename shape')
+  // Renaming kept the mode on.
+  await expect(page.getByTestId('path-edit-chip')).toBeVisible()
+})

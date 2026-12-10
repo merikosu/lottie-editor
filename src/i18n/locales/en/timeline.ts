@@ -144,6 +144,7 @@ const timeline = {
     locked: 'Locked: can’t be dragged here or on the canvas. Click to unlock.',
     soloed: 'Solo: the other layers are hidden in the preview. Click to turn off.',
     renameLayer: 'Layer name',
+    renameShape: 'Shape name',
     renameMarker: 'Marker name',
     /** Between the components of a value readout ("256, 150"). */
     valueSeparator: ', ',
@@ -223,6 +224,7 @@ const timeline = {
     trimIn: 'Trim layer in point',
     trimOut: 'Trim layer out point',
     renameLayer: 'Rename layer',
+    renameShape: 'Rename shape',
     showLayer: 'Show layer',
     hideLayer: 'Hide layer',
     addMarker: 'Add marker',

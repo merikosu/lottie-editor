@@ -63,7 +63,7 @@ import { useController } from './context'
 import { getGraphRuntime } from './graph/runtime'
 import { asGraphSelection } from './graph/state'
 import { curveOf, easingPath } from './interp'
-import { summaryKeys, type FlatRow, type PropNode } from './model'
+import { renamableItem, summaryKeys, type FlatRow, type PropNode } from './model'
 import { indexSelection, isRefSelected, selectFromTimeline, selectKeys } from './selection'
 import {
   setTimelinePrefs,
@@ -376,6 +376,14 @@ function GroupMenu({ target }: { target: Extract<Target, { kind: 'group' }> }) {
   if (!node || node.kind !== 'group') return null
   return (
     <>
+      {renamableItem(node) && (
+        <>
+          <Item icon={Pencil} onSelect={() => setTimelineView({ renaming: target.row.key })}>
+            {m.rename}
+          </Item>
+          <MenuSeparator kind="context" />
+        </>
+      )}
       <Item
         onSelect={() =>
           selectKeys(

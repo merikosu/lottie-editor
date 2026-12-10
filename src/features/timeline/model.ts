@@ -729,6 +729,14 @@ export function groupKeys(layerKey: string, nodes: readonly TreeNode[]): string[
 }
 
 /**
+ * The shape item a group row stands for, when it can be renamed there (shape groups and items;
+ * not a group's transform, nor sections like Transform or Contents).
+ */
+export function renamableItem(node: GroupNode): NodePath | null {
+  return node.shape && node.shape.ty !== 'tr' ? node.owner : null
+}
+
+/**
  * Keys to open (the layer row and the groups on the way) so the property rows at `paths` show;
  * empty when the layer has none of them.
  */
